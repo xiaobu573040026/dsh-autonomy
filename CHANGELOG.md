@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.4] — 2026-11-29
+
+- 锚点入边索引：linkedFrom 现查不落盘（dependents 只在返回值上，写进记录会让「后来又被谁引用」失真）；supersede 回复自动提示会牵连谁；CLI anchors refs / 工具 action=refs
+
 ## [0.3.3] — 2026-11-29
 
 - 发布脚本自查：verify 步数改为从 package.json 现算（写死过 13 步，长到 21 步后日志说谎）；同时带上锚点侧 bi-temporal 全套（v0.3.2 内容不变）

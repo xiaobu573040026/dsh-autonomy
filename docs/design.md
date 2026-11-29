@@ -503,7 +503,7 @@ CLI：`node bin/autonomy.mjs pack export <file.json>` / `pack import <file.json>
 
 `npm run verify` → `node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node test/smoke-installed.mjs`。
 
-八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间与改判 **12 条**、自检口径 **17 条**、可移植包 **10 条**、假设分诊与放弃复核 **14 条**、锚点侧 bi-temporal **5 条** —— 合计 **549 条断言**；`npm run verify` 共 **21 步**（末尾 `api-report --check` 校验 **109 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-30 01:2x，加上锚点侧 bi-temporal 后重跑）。
+八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间与改判 **12 条**、自检口径 **17 条**、可移植包 **10 条**、假设分诊与放弃复核 **14 条**、锚点侧 bi-temporal 与入边索引 **8 条** —— 合计 **552 条断言**；`npm run verify` 共 **21 步**（末尾 `api-report --check` 校验 **110 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-30 01:3x，加上入边索引后重跑）。
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
 |---|---|---|---|
@@ -663,7 +663,7 @@ chaos engineering 的"主动去找故障"而不是等告警）：
 ## 7. 已知缺口（下一步）
 
 1. **接线到压缩器**：没有实现 `compaction` 插件，因此拿不到"哪几段即将被删"这个信号。已用等价补偿顶上：每轮开头从磁盘重注入不可压清单（`form:"pinned"`），模型丢掉的约束会重新出现。差在**主动权** —— 补偿是"删了再补"，接管是"不许删"；前者多花 token，后者不会。
-2. ~~**时间语义**~~（2026-11-29 已补，2026-11-30 补齐锚点侧）：假设记录带 `validFrom`/`validUntil`（`isValidAt` 左闭右开），关闭时钉住右端而不删记录。锚点侧同样补齐 —— 新建即带 `validFrom`、`supersedeAnchor` 钉住 `validUntil` 并把「为什么撤」写进记录（**不再靠删行**）、`anchorFactAt(row, t)` 用 `history` 回放出「2026-11-27 这条锚点的 fact 是什么」、`recall` 默认跳过已失效的锚点（要查历史用 `includeSuperseded`）。仍未做的是**锚点被谁引用过**这一层：现在的 `links` 是出边，没有入边索引，所以「撤掉这条会牵连谁」还得整库扫。
+2. ~~**时间语义**~~（2026-11-29 已补，2026-11-30 补齐锚点侧）：假设记录带 `validFrom`/`validUntil`（`isValidAt` 左闭右开），关闭时钉住右端而不删记录。锚点侧同样补齐 —— 新建即带 `validFrom`、`supersedeAnchor` 钉住 `validUntil` 并把「为什么撤」写进记录（**不再靠删行**）、`anchorFactAt(row, t)` 用 `history` 回放出「2026-11-27 这条锚点的 fact 是什么」、`recall` 默认跳过已失效的锚点（要查历史用 `includeSuperseded`）。~~**锚点被谁引用过**~~（2026-11-30 已补）：`linkedFrom(stateRoot, id)` 做入边查询，`supersedeAnchor` 的返回值带上 `dependents`/`dependentsCount`，CLI 有 `anchors refs <id>`、工具是 `autonomy_anchor` 的 `action:"refs"`。**查出来的 dependents 不落盘** —— 它是那一刻的查询结果，写进记录会让「后来又被谁引用」永久失真；也**不建持久索引**，几百条锚点一次扫比维护索引与失效更省事。仍未做的是**跨分片的引用图可视化**（现在只能按 id 一条条问）。
 3. **冲突自动检测**：`conflicts-with-anchor` 依赖模型自报。
 4. **触发词质量**：没有反馈机制能发现"这条锚点永远没被想起"。
 5. ~~**`renderPinned` 还按全局读**~~ **（已修，2026-11-30）**：`renderPinned(stateRoot, { sessionId })` 现在按会话过滤（没有 `sessionId` 的老记录仍保留 —— 字段缺失不等于不属于我），`test/pinned.test.mjs` 6 条钉住。原来的现象与修法见本行历史：`hypotheses.jsonl` 里 `coveredBy === null` 的条目跨会话共享，B 会话会看到 A 会话的失败噪声。

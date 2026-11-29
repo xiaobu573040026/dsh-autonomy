@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../lib/index.js";
 import { resolveStateDir, dirSize, at, LAYOUT, readJson, readJsonl } from "../lib/core/store.js";
-import { loadAnchors, consistency, renderAnchorsMarkdown, supersedeAnchor } from "../lib/core/anchors.js";
+import { loadAnchors, consistency, linkedFrom, renderAnchorsMarkdown, supersedeAnchor } from "../lib/core/anchors.js";
 import { loadPending, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { abandonedReview, renderReview, triagePending, renderTriage } from "../lib/core/triage.js";
 import { buildPack, mergePack, readPackFile, renderPack, writePackFile } from "../lib/core/pack.js";
@@ -219,6 +219,18 @@ function main() {
         // 不是 Markdown 文本 —— 直接打印返回值会得到 "[object Object]"。
         const result = renderAnchorsMarkdown(stateRoot);
         emit(fs.readFileSync(result.path, "utf8"));
+        return;
+      }
+      if (options.positional[1] === "refs") {
+        const id = String(options.positional[2] ?? "").trim();
+        if (!id) throw new Error("用法：autonomy.mjs anchors refs <A-012>");
+        const inbound = linkedFrom(stateRoot, id);
+        if (!inbound.count) {
+          emit(`${inbound.id} 没有被任何锚点引用（它是叶子）`);
+          return;
+        }
+        emit([`${inbound.id} 被 ${inbound.count} 条锚点引用：`,
+          ...inbound.anchors.map((row) => `· ${row.id} [${row.kind}] ${row.title}${row.validUntil ? "（已失效）" : ""}`)].join("\n"));
         return;
       }
       if (options.positional[1] === "supersede") {
