@@ -95,6 +95,21 @@ function parseArgv(argv) {
       options.state = argv[i + 1] ?? "";
       i += 1;
     } else if (arg.startsWith("--state=")) options.state = arg.slice("--state=".length);
+    // 这三个是「值型」选项，跟工具参数同名：用过 autonomy_resolve 的人自然会写 --evidence，
+    // 而旧版把它们当位置参数，证据里就多出一个 `--evidence` 前缀（真实踩过：关闭 H-237 时
+    // 证据文本变成 "--evidence 工具名写错…"，看日志时还以为是解析出错）。
+    else if (arg === "--evidence") {
+      options.evidence = argv[i + 1] ?? "";
+      i += 1;
+    } else if (arg.startsWith("--evidence=")) options.evidence = arg.slice("--evidence=".length);
+    else if (arg === "--reason") {
+      options.reason = argv[i + 1] ?? "";
+      i += 1;
+    } else if (arg.startsWith("--reason=")) options.reason = arg.slice("--reason=".length);
+    else if (arg === "--note") {
+      options.note = argv[i + 1] ?? "";
+      i += 1;
+    } else if (arg.startsWith("--note=")) options.note = arg.slice("--note=".length);
     else options.positional.push(arg);
   }
   return options;
@@ -418,7 +433,11 @@ function main() {
         fail("用法： node bin/autonomy.mjs resolve <id> <verdict> <证据...>");
         return;
       }
-      const evidence = evidenceParts.join(" ").trim();
+      // --evidence 优先于位置参数；两者都给时合并，避免"我明明写了却被忽略"。
+      const evidence = [evidenceParts.join(" ").trim(), String(options.evidence ?? "").trim()]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
       // resolveHypothesis 成功返回记录、失败抛异常（verdict 非法 / 证据太短 / id 不存在 / 已关闭）。
       // 不能用返回值判断成败 —— 这里如实把异常文本透出去。
       try {

@@ -138,6 +138,26 @@ test("resolve：证据太短必须失败，且退出码非 0", () => {
   assert.match(out.stderr, /必须给出 evidence/);
 });
 
+test("resolve --evidence：选项名不许混进证据文本", () => {
+  // 真实踩过：旧版把 --evidence 当位置参数，证据落盘成 "--evidence 工具名写错…"，
+  // 看账本时还以为是解析出错。两种写法必须得到同一份证据。
+  const own = makeState(); // 独立的临时库：不能借用全局 stateDir（那条 H-001 已被前面的用例关掉）
+  recordFailure(own, {
+    execution: { name: "pwsh", arguments: { command: "cat /proc/key" } },
+    outcome: OUTCOME.ALL_ZERO,
+    signals: ["all-zero"],
+    text: "0000000000000000",
+  });
+  const out = run([
+    "--state", own, "resolve", "H-001", "refuted",
+    "--evidence", "第 3 个样本同样通过，说明上次只是工具名写错",
+  ]);
+  assert.equal(out.code, 0, out.stderr);
+  assert.match(out.stdout, /已关闭 H-001/, out.stdout);
+  assert.doesNotMatch(out.stdout, /--evidence/, `证据里不该出现选项名：${out.stdout}`);
+  assert.match(out.stdout, /第 3 个样本同样通过/, out.stdout);
+});
+
 test("resolve：重复关闭被拒", () => {
   const out = run(["--state", stateDir, "resolve", "H-001", "confirmed", "同一份证据再来一次也不代表可以关两次"]);
   assert.notEqual(out.code, 0);

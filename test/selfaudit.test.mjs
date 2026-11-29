@@ -235,3 +235,68 @@ test("第 9 项严重度：1 条可疑只算 warn，≥3 条或占比 ≥20% 才
   assert.equal(abandonedVerdict({ abandoned: 0, suspicious: 0 }), "ok", "空库不许报错也不许报 bad");
   assert.equal(abandonedVerdict(null), "ok", "缺参数不许抛");
 });
+
+// ---- 第 10 项：召回噪声（反复被想起却没人用）----
+// 与第 8 项互补：⑧ 抓「想不起来」，这条抓「想起来了但没用」。
+// 判据只用命中次数与入边条数，不掺"重要性"，最高只到 warn。
+
+test("召回噪声：命中 ≥3 次且没有任何锚点引用它，要点名", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "anchors", "general.jsonl"), [
+    { id: "A-001", title: "被反复想起但没人引用", domain: "general", links: ["A-999"], falsify: "x", createdAt: "2026-05-01T00:00:00.000Z" },
+  ]);
+  writeJsonl(path.join(dir, "recall-hits.jsonl"), [
+    { ts: "2026-11-28T00:00:00.000Z", ids: ["A-001"], query: "q1" },
+    { ts: "2026-11-28T01:00:00.000Z", ids: ["A-001"], query: "q2" },
+    { ts: "2026-11-28T02:00:00.000Z", ids: ["A-001"], query: "q3" },
+  ]);
+  const check = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }).checks.find((c) => c.id === "recall-noise");
+  assert.equal(check.count, 1, check.detail);
+  assert.equal(check.severity, "warn", "反复召回不是错，只提醒看看触发词");
+  assert.ok(check.items.some((x) => x.id === "A-001"));
+  assert.match(check.items[0].text, /命中 3 次/);
+});
+
+test("召回噪声：有别的锚点引用它，就不算噪声", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "anchors", "general.jsonl"), [
+    { id: "A-001", title: "被想起来也被引用", domain: "general", links: ["A-999"], falsify: "x", createdAt: "2026-05-01T00:00:00.000Z" },
+    { id: "A-002", title: "引用它的人", domain: "general", links: ["A-001"], falsify: "x", createdAt: "2026-05-01T00:00:00.000Z" },
+  ]);
+  writeJsonl(path.join(dir, "recall-hits.jsonl"), [
+    { ts: "2026-11-28T00:00:00.000Z", ids: ["A-001"], query: "q1" },
+    { ts: "2026-11-28T01:00:00.000Z", ids: ["A-001"], query: "q2" },
+    { ts: "2026-11-28T02:00:00.000Z", ids: ["A-001"], query: "q3" },
+  ]);
+  const check = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }).checks.find((c) => c.id === "recall-noise");
+  assert.equal(check.count, 0, check.detail);
+  assert.equal(check.severity, "ok");
+});
+
+test("召回噪声：只命中 2 次不报（阈值 3，可调）", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "anchors", "general.jsonl"), [
+    { id: "A-001", title: "只被想起两次", domain: "general", links: ["A-999"], falsify: "x", createdAt: "2026-05-01T00:00:00.000Z" },
+  ]);
+  writeJsonl(path.join(dir, "recall-hits.jsonl"), [
+    { ts: "2026-11-28T00:00:00.000Z", ids: ["A-001"], query: "q1" },
+    { ts: "2026-11-28T01:00:00.000Z", ids: ["A-001"], query: "q2" },
+  ]);
+  const now = new Date("2026-11-29T12:00:00.000Z");
+  assert.equal(selfAudit(dir, { now }).checks.find((c) => c.id === "recall-noise").count, 0);
+  assert.equal(selfAudit(dir, { now, noiseHits: 2 }).checks.find((c) => c.id === "recall-noise").count, 1, "阈值可调");
+});
+
+test("召回噪声：已失效的锚点不参与（撤销过的历史不该被点名）", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "anchors", "general.jsonl"), [
+    { id: "A-001", title: "已撤销", domain: "general", links: ["A-999"], falsify: "x", createdAt: "2026-05-01T00:00:00.000Z", validUntil: "2026-10-01T00:00:00.000Z" },
+  ]);
+  writeJsonl(path.join(dir, "recall-hits.jsonl"), [
+    { ts: "2026-11-28T00:00:00.000Z", ids: ["A-001"], query: "q1" },
+    { ts: "2026-11-28T01:00:00.000Z", ids: ["A-001"], query: "q2" },
+    { ts: "2026-11-28T02:00:00.000Z", ids: ["A-001"], query: "q3" },
+  ]);
+  const check = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }).checks.find((c) => c.id === "recall-noise");
+  assert.equal(check.count, 0, check.detail);
+});

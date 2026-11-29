@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.10] — 2026-11-29
+
+- 自检第十项 recall-noise：反复被召回却没有任何锚点引用 → warn（与冷锚点互补，抓触发词太宽）；CLI resolve 支持 --evidence/--reason/--note 且不会把选项名写进证据
+
 ## [0.3.9] — 2026-11-29
 
 - 交接报告模块：autonomy_report 工具 + CLI report + 六节 Markdown（自检/分诊/未决/目标栈/锚点网络/数据体量），纯读不落盘、数字全部现算；CLI emit 统一出口避免 0 字符覆盖
