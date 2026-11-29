@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-29T13:52:41.246Z｜文件 14 个｜导出 95 个
+生成时间：2026-11-29T14:25:30.476Z｜文件 14 个｜导出 96 个
 
 ## 速查表（按文件）
 
@@ -61,6 +61,7 @@
 | `lib/core/gate.js` | `resolveHypothesis` | `stateRoot, id, verdict, resolution` | 数组（变量名 rows） \| 变量 target | 是 |
 | `lib/core/gate.js` | `sessionIdOf` | `execution` | 需读源码 |  |
 | `lib/core/gate.js` | `unresolvedL2` | `stateRoot, { limit = 5 } = {}` | 数组（变量名 rows） |  |
+| `lib/core/gate.js` | `validityOf` | `row` | { from, until, open } |  |
 | `lib/core/judge.js` | `associationScore` | `a, b` | { score, signals, related, sharedTriggers } |  |
 | `lib/core/judge.js` | `canonicalToolName` | `name` | 变量 TOOL_ALIASES \| 变量 bare \| 变量 raw |  |
 | `lib/core/judge.js` | `classifyResult` | `execution, result` | { outcome, signals, text, bytes, exitCode } \| { outcome, signals, text, bytes, exitCode, code } |  |

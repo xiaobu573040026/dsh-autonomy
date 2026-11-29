@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.4] — 2026-11-29
+
+- 时间语义：假设带 validFrom/validUntil 区间，关闭只钉右端不删记录（老记录用 createdAt/resolution.at 兜底）；CLI 显示「已挂 N 天」，面板显示「最久已挂」
+
 ## [0.2.3] — 2026-11-29
 
 - 零缺陷：新增假设分诊（triage，按窗口内成功样本裁决，永不自动 confirmed）+ 工具名归一化（真机 ops_ 前缀导致 106 次系统性误报）+ 跨边界命令豁免（wsl/adb 输出是被测内核返回值，按可执行体归一化判断，留 exempt 痕迹）

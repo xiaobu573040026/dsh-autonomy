@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "../lib/index.js";
 import { resolveStateDir, dirSize, at, LAYOUT, readJson, readJsonl } from "../lib/core/store.js";
 import { loadAnchors, consistency, renderAnchorsMarkdown } from "../lib/core/anchors.js";
-import { loadPending, resolveHypothesis } from "../lib/core/gate.js";
+import { loadPending, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { renderTriage, triagePending } from "../lib/core/triage.js";
 import { loadObjectives, loadSteps, renderDriverState } from "../lib/core/driver.js";
 import { renderKpi } from "../lib/core/economics.js";
@@ -26,6 +26,15 @@ import { buildState } from "../lib/core/state.js";
 import { exportAnchorsMarkdown, importAnchorsFile } from "../lib/core/mdimport.js";
 
 const PACKAGE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+/** 毫秒 → 「3 天 4 小时」。面板与 CLI 共用一套说法，别一边说"3.4 天"一边说"82 小时"。 */
+function fmtSpan(ms) {
+  if (ms == null) return "—";
+  const h = Math.floor(ms / 3600000);
+  if (h < 1) return `${Math.max(1, Math.floor(ms / 60000))} 分钟`;
+  if (h < 48) return `${h} 小时`;
+  return `${Math.floor(h / 24)} 天 ${h % 24} 小时`;
+}
 
 const USAGE = `dsh-autonomy 命令行
 
@@ -269,7 +278,7 @@ function main() {
       }
       for (const row of pending) {
         emit(
-          `\n${row.id}  ${row.outcome}  (${row.tool})  出现 ${row.occurrences} 次\n  ${row.hypothesis}\n  必须测：${(row.mustTest ?? []).join("；")}\n  原始输出：\n${String(row.head ?? "").split("\n").map((l) => `    ${l}`).join("\n")}\n`,
+          `\n${row.id}  ${row.outcome}  (${row.tool})  出现 ${row.occurrences} 次  已挂 ${fmtSpan(validitySpan(row))}（自 ${String(validityOf(row).from ?? "—").slice(0, 16).replace("T", " ")}）\n  ${row.hypothesis}\n  必须测：${(row.mustTest ?? []).join("；")}\n  原始输出：\n${String(row.head ?? "").split("\n").map((l) => `    ${l}`).join("\n")}\n`,
         );
       }
       return;

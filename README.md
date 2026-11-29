@@ -190,7 +190,7 @@ node --test test/tools-robust.test.mjs   # 9 个工具 × 9 类垃圾参数，7 
 node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序对照），8 条
 node test/panel-behavior.test.mjs        # 面板前端真执行，42 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，3 条（浅色覆盖 / 深色默认 / 状态色走变量）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（95 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（96 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
