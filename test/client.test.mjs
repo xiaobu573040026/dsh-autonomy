@@ -413,3 +413,20 @@ test("令牌表每一项都取宿主 --dsw-* 变量（而不是自己定义一�
   const bad = values.filter((v) => !v.startsWith("var(--dsw-"));
   assert.deepEqual(bad, [], `每个令牌都必须以 var(--dsw-...) 开头，违规：${bad.join(" | ")}`);
 });
+
+
+test("渲染里不许出现 Math.random()：key 每次渲染都变会让 React 整列卸载重建", () => {
+  const src = fs.readFileSync(CLIENT_FILE, "utf8");
+  assert.equal(
+    /Math\.random/.test(src),
+    false,
+    "找到 Math.random()：列表 key 必须稳定（用 map 的 index 兜底），否则每次轮询刷新都会丢滚动位置与焦点",
+  );
+});
+
+
+test("切回标签页时立刻拉一次（visibilitychange），不等下一个 5 秒周期", () => {
+  const src = fs.readFileSync(CLIENT_FILE, "utf8");
+  assert.ok(/visibilitychange/.test(src), "effect 里没有注册 visibilitychange：用户切回来会先看到最多 5 秒的旧数字");
+  assert.ok(/removeEventListener\(s*"visibilitychange"/.test(src), "注册了却没在清理时移除，会泄漏监听器");
+});
