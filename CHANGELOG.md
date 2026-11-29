@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.12] — 2026-11-29
+
+- 缺口清单收尾：①上下文压缩接管——可读范围内未找到宿主钩子（入口未确认，已写明查过什么）；④触发词质量补第十项 recall-noise（抓太吵，与冷锚点互补）；⑦F10 判据改为期望 11 个工具 + sessionId 缺口的诚实说明；⑨abandoned 复核通道 + 真实库 22 条改判记录
+
 ## [0.3.11] — 2026-11-29
 
 - 运行跨度：把「真宿主长跑未验证」变成可查读数（事件时间跨度 / 注册快照时间与工具齐全度 / 事件与闸门条数），verdict 四档 empty|short|unverified|ok；报告新增第 7 节「运行跨度」+ CLI uptime + 期望工具名单一致性测试
