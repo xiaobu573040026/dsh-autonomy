@@ -1,0 +1,149 @@
+// 自检（self-audit）的回归测试。
+//
+// 这个模块的价值全在"口径"上：同一个数字，口径错一点结论就反过来。
+// 最典型的一次（2026-11-29 首次在真实库上跑）：
+//   只看 level==="L2" 且无 evidenceRef → 137 条，"137 次不可逆操作没留证据"。
+//   按 reasons 拆开 → 134 条 suspicious-clean + 3 条 irreversible。
+//   真实欠账 3 条，其余 134 条该做的是修判据/加豁免，不是补证据。
+// 所以下面的测试里，最重要的两条就是"可疑干净不算欠账"和"不可逆算欠账"。
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import { requiresEvidence, REQUIRES_EVIDENCE } from "../lib/core/gate.js";
+import { renderAudit, selfAudit } from "../lib/core/selfaudit.js";
+
+const DAY = 86400000;
+
+function makeState() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-audit-"));
+  fs.mkdirSync(path.join(dir, "anchors"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "kb"), { recursive: true });
+  return dir;
+}
+
+const writeJsonl = (file, rows) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : ""), "utf8");
+};
+
+test("arity 口径：suspicious-clean 不算缺证据，irreversible 算", () => {
+  assert.equal(requiresEvidence({ level: "L2", reasons: ["suspicious-clean"] }), false, "可疑干净不是不可逆");
+  assert.equal(requiresEvidence({ level: "L2", reasons: ["irreversible"] }), true);
+  assert.equal(requiresEvidence({ level: "L2", reasons: ["conflicts-with-anchor"] }), true);
+  assert.equal(requiresEvidence({ level: "L2", reasons: ["self-claimed"] }), true);
+  assert.equal(requiresEvidence({ level: "L1", reasons: ["irreversible"] }), false, "非 L2 一律不算");
+  assert.equal(requiresEvidence({}), false, "缺字段不该抛");
+  assert.ok(REQUIRES_EVIDENCE.size >= 3);
+});
+
+test("自检：134 条可疑干净 + 3 条不可逆，只报 3 条欠账（而不是 137 条）", () => {
+  const dir = makeState();
+  const now = new Date("2026-11-29T12:00:00.000Z");
+  const gates = [];
+  for (let i = 0; i < 134; i += 1) {
+    gates.push({ ts: now.toISOString(), kind: "level", level: "L2", reasons: ["suspicious-clean"], tool: "ops_bash", callId: `sc-${i}` });
+  }
+  for (let i = 0; i < 3; i += 1) {
+    gates.push({ ts: now.toISOString(), kind: "level", level: "L2", reasons: ["irreversible"], tool: "ops_bash", callId: `ir-${i}` });
+  }
+  writeJsonl(path.join(dir, "gates.jsonl"), gates);
+
+  const result = selfAudit(dir, { now });
+  const check = result.checks.find((c) => c.id === "l2-evidence");
+  assert.equal(check.count, 3, `应只报 3 条真欠账，实际 ${check.count}`);
+  assert.equal(check.severity, "bad");
+  assert.ok(check.advice.includes("mark_evidence"), "必须给出下一步怎么做");
+});
+
+test("自检：有 evidenceRef 的不可逆调用不再算欠账", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "gates.jsonl"), [
+    { ts: "2026-11-29T12:00:00.000Z", level: "L2", reasons: ["irreversible"], evidenceRef: "A-012", callId: "x" },
+  ]);
+  const check = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }).checks.find((c) => c.id === "l2-evidence");
+  assert.equal(check.count, 0);
+  assert.equal(check.severity, "ok");
+});
+
+test("自检：挂着超过阈值的假设会被点名，并带上「已挂几天」", () => {
+  const dir = makeState();
+  const now = new Date("2026-11-29T12:00:00.000Z");
+  const old = new Date(now.getTime() - 5 * DAY).toISOString();
+  writeJsonl(path.join(dir, "pending.jsonl"), [
+    { id: "H-001", status: "open", tool: "pwsh", createdAt: old, validFrom: old, validUntil: null, occurrences: 1 },
+    { id: "H-002", status: "open", tool: "pwsh", createdAt: now.toISOString(), validFrom: now.toISOString(), validUntil: null, occurrences: 1 },
+  ]);
+  const check = selfAudit(dir, { now, staleDays: 3 }).checks.find((c) => c.id === "pending-age");
+  assert.equal(check.count, 1, "只该点名那条 5 天的");
+  assert.equal(check.items[0].id, "H-001");
+  assert.ok(check.items[0].text.includes("5 天"));
+});
+
+test("自检：孤立锚点与缺反证条件的锚点分开报（两件事，两个修法）", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "anchors", "general.jsonl"), [
+    { id: "A-001", title: "有links有反证", domain: "general", links: ["A-002"], falsify: "出现 X" },
+    { id: "A-002", title: "孤立", domain: "general", links: [], falsify: "出现 Y" },
+    { id: "A-003", title: "缺反证", domain: "general", links: ["A-001"], falsify: "" },
+  ]);
+  const r = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") });
+  assert.equal(r.checks.find((c) => c.id === "anchor-orphan").count, 1);
+  assert.equal(r.checks.find((c) => c.id === "anchor-falsify").count, 1);
+});
+
+test("自检：有锚点的域但知识库是空的 → 点名该域", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "anchors", "kernel.jsonl"), [
+    { id: "A-001", title: "t", domain: "kernel", links: ["A-001"], falsify: "x" },
+  ]);
+  const check = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }).checks.find((c) => c.id === "kb-empty");
+  assert.equal(check.count, 1);
+  assert.ok(check.detail.includes("kernel"));
+
+  // 写一条知识库条目后应当清零
+  fs.writeFileSync(path.join(dir, "kb", "kernel.md"), "## 关键机制\n- 有内容了\n", "utf8");
+  const again = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }).checks.find((c) => c.id === "kb-empty");
+  assert.equal(again.count, 0);
+});
+
+test("自检：suppressed 占比超过三成要报；正常占比不报", () => {
+  const dir = makeState();
+  const rows = [];
+  for (let i = 0; i < 100; i += 1) rows.push({ ts: "2026-11-29T12:00:00.000Z", kind: i < 40 ? "suppressed" : "allow", tool: "ops_bash" });
+  writeJsonl(path.join(dir, "gates.jsonl"), rows);
+  const check = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }).checks.find((c) => c.id === "gate-suppressed");
+  assert.equal(check.severity, "warn", "40% 该报");
+  assert.ok(check.detail.includes("40.0%"));
+});
+
+test("自检：全部干净时 verdict 说清爽，且不出现感叹号档", () => {
+  const dir = makeState();
+  const r = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") });
+  assert.equal(r.score.bad, 0);
+  assert.equal(r.verdict, "全部清爽");
+  assert.ok(r.checks.every((c) => ["ok", "warn", "bad"].includes(c.severity)));
+});
+
+test("自检：renderAudit 输出包含每项标题与小结，坏数据不抛", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "gates.jsonl"), [
+    { ts: "2026-11-29T12:00:00.000Z", level: "L2", reasons: ["irreversible"], callId: "c1", tool: "ops_bash" },
+  ]);
+  const text = renderAudit(selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }));
+  assert.ok(text.includes("不可逆操作缺证据"));
+  assert.ok(text.includes("小结："));
+  assert.ok(text.includes("c1"), "必须能追到具体 callId");
+});
+
+test("自检本身是纯读：跑完不改变任何文件", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "gates.jsonl"), [{ ts: "2026-11-29T12:00:00.000Z", level: "L2", reasons: ["irreversible"], callId: "c1" }]);
+  const before = fs.readFileSync(path.join(dir, "gates.jsonl"), "utf8");
+  const files = fs.readdirSync(dir).sort();
+  selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") });
+  assert.equal(fs.readFileSync(path.join(dir, "gates.jsonl"), "utf8"), before, "巡检不该改动被巡检的文件");
+  assert.deepEqual(fs.readdirSync(dir).sort(), files, "巡检不该新建文件");
+});

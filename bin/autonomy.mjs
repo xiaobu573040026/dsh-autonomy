@@ -17,6 +17,7 @@ import { resolveStateDir, dirSize, at, LAYOUT, readJson, readJsonl } from "../li
 import { loadAnchors, consistency, renderAnchorsMarkdown } from "../lib/core/anchors.js";
 import { loadPending, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { renderTriage, triagePending } from "../lib/core/triage.js";
+import { renderAudit, selfAudit } from "../lib/core/selfaudit.js";
 import { loadObjectives, loadSteps, renderDriverState } from "../lib/core/driver.js";
 import { renderKpi } from "../lib/core/economics.js";
 import { renderCatalog, renderDiscovered } from "../lib/core/catalog.js";
@@ -48,6 +49,7 @@ const USAGE = `dsh-autonomy 命令行
   anchors orphans     孤立锚点（无 links）—— 孤立锚点等于没有锚点
   pending             列出未决假设（含原始输出片段）
   triage              分诊未决假设：同工具之后成功过的判 refuted，久不复现的判 stale
+  audit               自检：L2 缺证据 / 假设挂太久 / 孤立锚点 / 空知识库 / 闸门抑制率
                       默认干跑只给建议，加 --apply 才真的关（剩下的「要人看」永不自动关）
   import <file.md>    把 Markdown 锚点库（如 work/refs/ANCHORS.md）导入锚点网络
                       幂等：已存在的 id 跳过；links 指向不存在的条目会被记进报告
@@ -281,6 +283,22 @@ function main() {
           `\n${row.id}  ${row.outcome}  (${row.tool})  出现 ${row.occurrences} 次  已挂 ${fmtSpan(validitySpan(row))}（自 ${String(validityOf(row).from ?? "—").slice(0, 16).replace("T", " ")}）\n  ${row.hypothesis}\n  必须测：${(row.mustTest ?? []).join("；")}\n  原始输出：\n${String(row.head ?? "").split("\n").map((l) => `    ${l}`).join("\n")}\n`,
         );
       }
+      return;
+    }
+
+    case "audit":
+    case "selfaudit": {
+      // 纯读。自检只报告"哪里在骗自己"，一个字节都不改 —— 这是它能被无脑定时跑的前提。
+      const result = selfAudit(stateRoot, {
+        staleDays: options.staleDays,
+        windowHours: options.windowHours,
+      });
+
+      if (options.json) {
+        emit(`${JSON.stringify(result, null, 2)}\n`);
+        return;
+      }
+      emit(`${renderAudit(result)}\n`);
       return;
     }
 

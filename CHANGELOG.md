@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.5] — 2026-11-29
+
+- 自检模块：七项主动巡检（L2 欠证据 / 假设挂太久 / 孤立锚点 / 缺反证 / 空知识库 / 闸门空转 / 可分诊积压）+ L2 证据口径修正（只算不可逆/自报/冲突三类，可疑干净不再算欠账，真实库 137 条里有 134 条属此类）+ L2 审计行落命令原文 + 第 10 个工具 autonomy_audit + CLI audit
+
 ## [0.2.4] — 2026-11-29
 
 - 时间语义：假设带 validFrom/validUntil 区间，关闭只钉右端不删记录（老记录用 createdAt/resolution.at 兜底）；CLI 显示「已挂 N 天」，面板显示「最久已挂」

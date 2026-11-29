@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-29T14:25:30.476Z｜文件 14 个｜导出 96 个
+生成时间：2026-11-29T15:02:40.308Z｜文件 15 个｜导出 100 个
 
 ## 速查表（按文件）
 
@@ -58,13 +58,15 @@
 | `lib/core/gate.js` | `loadPending` | `stateRoot, { includeClosed = false, sessionId } = {}` | 数组（变量名 rows） \| boolean \| 需读源码 \| 变量 row |  |
 | `lib/core/gate.js` | `markEvidence` | `stateRoot, callId, evidenceRef` | null \| 变量 row \| 变量 hit |  |
 | `lib/core/gate.js` | `recordFailure` | `stateRoot, input` | null \| 数组（变量名 rows） \| { record, existing, created, false, occurrences, suppressed } \| { record, null, created, false, occurrences, suppressed, true, openCount } | 是 |
+| `lib/core/gate.js` | `requiresEvidence` | `row` | boolean \| 需读源码 |  |
 | `lib/core/gate.js` | `resolveHypothesis` | `stateRoot, id, verdict, resolution` | 数组（变量名 rows） \| 变量 target | 是 |
 | `lib/core/gate.js` | `sessionIdOf` | `execution` | 需读源码 |  |
-| `lib/core/gate.js` | `unresolvedL2` | `stateRoot, { limit = 5 } = {}` | 数组（变量名 rows） |  |
+| `lib/core/gate.js` | `unresolvedL2` | `stateRoot, { limit = 5, evidenceRequiredOnly = true } = {}` | 数组（变量名 rows） |  |
 | `lib/core/gate.js` | `validityOf` | `row` | { from, until, open } |  |
 | `lib/core/judge.js` | `associationScore` | `a, b` | { score, signals, related, sharedTriggers } |  |
 | `lib/core/judge.js` | `canonicalToolName` | `name` | 变量 TOOL_ALIASES \| 变量 bare \| 变量 raw |  |
 | `lib/core/judge.js` | `classifyResult` | `execution, result` | { outcome, signals, text, bytes, exitCode } \| { outcome, signals, text, bytes, exitCode, code } |  |
+| `lib/core/judge.js` | `commandDigest` | `execution, limit = 400` | string \| 变量 text |  |
 | `lib/core/judge.js` | `compressible` | `input` | { compressible, false, reason, pins } \| { compressible, true, reason, pins } |  |
 | `lib/core/judge.js` | `extractExitCode` | `text` | 变量 match \| undefined |  |
 | `lib/core/judge.js` | `gateLevel` | `input` | { level, reasons } |  |
@@ -90,7 +92,9 @@
 | `lib/core/mdimport.js` | `importAnchors` | `stateRoot, entries, { skipIncomplete = true } = {}` | 数组（变量名 rows） \| 对象 |  |
 | `lib/core/mdimport.js` | `importAnchorsFile` | `stateRoot, file` | { blocks, file } |  |
 | `lib/core/mdimport.js` | `parseAnchorsMarkdown` | `text` | { entries, sections, blocks } |  |
-| `lib/core/state.js` | `buildState` | `stateRoot, config = {}` | 对象字面量 |  |
+| `lib/core/selfaudit.js` | `renderAudit` | `result` | 变量 lines |  |
+| `lib/core/selfaudit.js` | `selfAudit` | `stateRoot, opts = {}` | { ts, checks, score, verdict } |  |
+| `lib/core/state.js` | `buildState` | `stateRoot, config = {}` | 对象字面量 \| null |  |
 | `lib/core/store.js` | `appendJsonl` | `file, record` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `at` | `stateRoot, ...parts` | 变量 path |  |
 | `lib/core/store.js` | `dirSize` | `dir` | { bytes, total, files } |  |

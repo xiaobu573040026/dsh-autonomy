@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * tools-robust.test.mjs —— 9 个工具在「参数是垃圾」时的行为。
+ * tools-robust.test.mjs —— 10 个工具在「参数是垃圾」时的行为。
  *
- * 为什么要有这个文件：这 9 个工具是模型唯一的接口。模型给错参数是常态
+ * 为什么要有这个文件：这 10 个工具是模型唯一的接口。模型给错参数是常态
  * （`links` 传成字符串、`limit` 传成字符串数字、`action` 传成不存在的值、
  * 直接把 `args` 传成 null），而工具里任何未捕获的异常都会变成一个
  * 「工具调用失败」的黑盒 —— 宿主只告诉模型"失败了"，不告诉它"错在哪"。
@@ -37,9 +37,10 @@ const NAMES = [
   "autonomy_context",
   "autonomy_scan",
   "autonomy_triage",
+  "autonomy_audit",
 ];
 
-/** 垃圾参数表：每一种都必须在 9 个工具上得到可读文本而不是异常。 */
+/** 垃圾参数表：每一种都必须在 10 个工具上得到可读文本而不是异常。 */
 const GARBAGE = [
   { label: "args 是 null", args: null },
   { label: "args 是 undefined", args: undefined },
@@ -59,9 +60,9 @@ function boot() {
   return { state, ctx };
 }
 
-test("9 个工具都注册了（先确认前提，否则下面全是空过）", () => {
+test("10 个工具都注册了（先确认前提，否则下面全是空过）", () => {
   const { ctx } = boot();
-  assert.equal(ctx._tools.length, 9, `注册数应为 9，实际 ${ctx._tools.length}`);
+  assert.equal(ctx._tools.length, 10, `注册数应为 10，实际 ${ctx._tools.length}`);
   for (const name of NAMES) {
     const tool = findTool(ctx, name);
     assert.ok(tool, `工具 ${name} 必须注册上`);

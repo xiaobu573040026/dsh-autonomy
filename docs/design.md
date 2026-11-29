@@ -475,7 +475,7 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 
 `npm run verify` → `node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node test/smoke-installed.mjs`。
 
-八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间 **8 条** —— 合计 **502 条断言**；`npm run verify` 共 **17 步**（末尾 `api-report --check` 校验 **96 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-29 22:35，分诊 + 跨边界豁免 + `ops_` 工具名修复 + bi-temporal 后重跑）。
+八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间 **8 条**、自检口径 **10 条** —— 合计 **512 条断言**；`npm run verify` 共 **18 步**（末尾 `api-report --check` 校验 **100 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-29 23:0x，自检模块 + L2 口径修正 + 第 10 个工具后重跑）。
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
 |---|---|---|---|
@@ -496,6 +496,29 @@ CLI `pending` 现在会打「已挂 3 天 4 小时（自 2026-11-29 14:17）」�
 十条都是刚才一分钟内冒出来的，和一条挂了三天，完全是两种局面。
 外部先例：Zep/Graphiti 的 bi-temporal 模型（invalidated_at 而非 delete）、SQL:2011 的
 system-versioned tables、Datomic 的 datoms（断言带 tx，历史不可变只追加）。
+
+**自检模块（self-audit，2026-11-29）**：前面的模块都在"记录"，没有模块回答
+「这套机制本身现在有没有在骗自己」。存量指标看不出来 —— 锚点 206 条、未决 0 条、
+闸门 4000 次判定，数字都好看，但 137 条 L2 欠账正躺在库里。`lib/core/selfaudit.js`
+因此提供七项**主动巡检**（对应 SRE 的黄金信号与错误预算、`dsh doctor` 式的自检、
+chaos engineering 的"主动去找故障"而不是等告警）：
+
+1. **L2 欠证据**：只算 `irreversible` / `self-claimed` / `conflicts-with-anchor` 三类
+   （`REQUIRES_EVIDENCE` + `requiresEvidence()`）。这一条的口径修正是本项目最典型的一次
+   "数字吓人但结论相反"：第一版只看 `level==="L2" && !evidenceRef`，真实库报出 **137 条**，
+   像 137 次灾难；按 reasons 拆开是 **134 条 `suspicious-clean` + 3 条 `irreversible`** ——
+   真欠账 3 条，其余 134 条该做的是修判据/加豁免，不是补证据。口径错一点，结论就反过来。
+2. **假设挂太久**：超过 `staleDays`（默认 3 天）还没关的，点名并带「已挂 N 天」。
+3. **孤立锚点** / 4. **锚点缺反证条件**：分开报两件事（修法不同：一个要连线，一个要补反证）。
+5. **域知识库为空**：有锚点的域却一条机制都没沉淀 —— 锚点是"我记住了什么"，
+   知识库是"下次怎么用"，两者缺一就是半个记忆。
+6. **闸门 suppressed 占比**：最近 N 条判定里抑制比例过高，说明闸门在空转（拦了但没拦住任何东西）。
+7. **可分诊积压**：复用 triage，报"有几条其实已经可以关"。
+
+自检**纯读**，一个字节都不改（有测试盯着：跑完 `gates.jsonl` 内容与目录条目都不变）——
+这是它能被无脑定时跑的前提。入口三个：CLI `node bin/autonomy.mjs audit`
+（`--json` 出结构化）、工具 `autonomy_audit`、面板头部徽章（`bad > warn > ok` 三档，
+不做"健康度 87%"这类假精确 —— 算的是条目数不是百分比）。
 
 | `s7-gate-livelock.mjs` | **插件自己制造的事故**：装进真 profile 后把自己和整个会话锁死（见 §0.1） | 59 | F1 自己拦下的调用**不产生新假设**（`1 → 1`）；F7 `read` 不存在的文件不建假设但留 `probe-miss` 痕迹，写入类报 ENOENT 仍是失败；F8 `read` 读到源码里的 `Unexpected token` 不判可疑，同一段文字从 `pwsh` 出来必须判可疑（负对照的负对照）；**F8b/F8c 查询类 shell**（`Get-Content` / `Select-String` / `Test-Path`）的输出是数据、ENOENT 算探测，带写入重定向的命令仍扫词；**F8d 自报告命令**（`npm run verify` 退出码 0）不判可疑，但普通 `node build/check.mjs` 输出同样文字仍判可疑；F3 `maxOpen=2` 时 open 恰好 2 条、超出记 `suppressed`；F9 A 会话的假设不拦 B 会话、但仍拦 A 自己的不可逆操作、B 的上下文里不出现 A 的假设；**F9 回执与视图**：关闭本会话唯一假设后回执说「本会话已放行」+「另有 1 条来自其他会话」而不是拿全量数字吓唬人；`autonomy_state` 默认只报本会话（标题写明）、点出别处还有几条、给出 `scope=all` 入口，本会话列表里不混入别会话那条，`scope=all` 看得到它且两种视图条数差正好是那 1 条；F4 hard 之后 `acp_status`/`skill`/`skill_catalog`/`toolbox`/`read`/`grep` 全部放行、重复同一工具仍拦、换路径放行；F6/F5 8 个工具全注册失败时闸门自动降级为不拦 + error 级日志 + 注入「闸门已降级」；**有未决假设时 `edit` 放行**（真宿主里正是它被锁死，导致连修复都做不了）；**F8e 跨边界命令**（`wsl.exe ...; adb.exe push ...`）输出里的 `socket(NETLINK_XFRM) -> -1 errno=13 (Permission denied)` 是**被测内核的返回值**，不判可疑，但必须留 `kind=exempt` 的 `cross-boundary` 痕迹（将来看见「明明有可疑字样却没建假设」能查到是这条放过的），`wsl.exe` 只作为参数出现时仍判可疑 —— 真机 H-149/H-152/H-153 三条同族假设就是这条缺陷喂出来的；**F8f 真机工具名**：宿主的工具叫 `ops_inspect_local_file` / `ops_bash`，而豁免表写的是 `read` / `bash`，实测 `.state/gates.jsonl` 里 `ops_inspect_local_file` 32 次、`ops_bash` 68 次、`ops_grep` 6 次 suspicious-clean —— **判据按字面量比名字，等于在真机上一句都没生效**；改成 `TOOL_ALIASES` + `canonicalToolName()` 后两者同判，负对照（`ops_bash` 跑 `node build/check.mjs`）仍判可疑；**F14 `ABORTED_BEFORE_DISPATCH` 不产生假设**（调用根本没派发出去，证明不了能力不存在，而且它会自我喂养）+ 留下 `external-abort` 痕迹 + **对照：真实失败仍然记假设**（豁免只针对外部中断）|
 | `s8-bounded-growth.mjs` | **第三次覆盖审计的产物**：不看「拦得住吗」，看「跑久了会不会烂」 | 32 | `rotateJsonl` 主文件只留最近 keep 行、**归档 + 主文件 = 原始行数（一条都没丢）**、保留的是最近而非最早、未达阈值一动不动；`compactPending` **open 一条都没丢**（静默丢一条 open = 悄悄放行一次）、只留最近 keepClosed 条已关闭、归档后 `loadPending` 仍看得见 open；`recentFailures` 接线（`autonomy_scan tool=pwsh` 输出「## pwsh 最近 1 次失败原文」+ 原始错误）；`COMPRESSION_POLICY` 单一真源（工具输出的政策与常量逐行一致）；`consistency` 接线（两条同域锚点触发词重叠 → 面板报「可能冲突」并点名 `A-001`/`A-002`）；**`verify-host` 不再把 catalog 元信息当工具**（`version`/`builtAt`/`probe`/`entries`/`knownNames` 全部不出现，只留 `entries` 里的真工具）；**四个配置键终于有断言**：`stallAfter=2` 时第 3 次只读就报停滞（原来 `Math.max(10,…)` 把 2 静默抬成 10）、`stallAfter` 默认 20 时 3 次不算停滞、`injectEnabled=false` 一个提醒都不注入但假设照样建、`audit=false` 不写 `gates.jsonl`、`allowFirstAnchorWithoutLinks=false` 时首锚点无 links 也被拒 |

@@ -31,13 +31,13 @@
 | 事后 | `tools/result`（事件） | 异常结果 → 强制生成待证伪假设；登记不可压条目。自己拦下的调用、探测未命中、读取类工具的报错**不算失败** |
 | 主动 | `agent/pre-step`（waterfall） | 每步前把未完成目标 / 本会话未决假设 / 不可压约束 / L2 欠账 / 降级警告 / 进度节拍插进上下文 |
 
-外加 9 个工具（见下）、一个常驻系统提示段（`dsh-autonomy:rules`，order 10260）、一个可选只读 HTTP 路由 `/dsh-autonomy/api/state`。
+外加 10 个工具（见下）、一个常驻系统提示段（`dsh-autonomy:rules`，order 10260）、一个可选只读 HTTP 路由 `/dsh-autonomy/api/state`。
 
 **安全不变量**：两个 waterfall 都是先 `await next()` 再加工，`next()` 只调一次，任何内部异常都原样返回上游决定，绝不返回 `undefined`（否则宿主每个 turn 都会抛错）。这条不可配置。
 
 ---
 
-## 9 个工具速查
+## 10 个工具速查
 
 | 工具 | 什么时候用 |
 |---|---|
@@ -49,6 +49,7 @@
 | `autonomy_goal` | 目标栈：`set` / `update` / `list`。标 `blocked` 必须给 ≥12 字符理由 |
 | `autonomy_context` | 判定单条输出该不该压（`judge`）、看保真度 KPI（`kpi`）、看压缩政策（`policy`） |
 | `autonomy_scan` | 工具自发现：`status`（每个工具的调用/成功率/判定 + 从工具输出里读到的能力清单）、`probe`（尝试枚举注册表，不能就如实说不能）、`diff`（新增/翻转能力） |
+| `autonomy_audit` | 自检七项：L2 欠证据（只算不可逆/自报/与锚点冲突，**可疑干净不算**）、假设挂太久、孤立锚点、锚点缺反证、域知识库为空、闸门 suppressed 占比、可分诊积压。**纯读**，可以无脑定时跑 |
 | `autonomy_triage` | 分诊未决假设：同工具在假设创建**之后**有过成功 → 建议 `refuted` 并给出成功次数；一直没有成功且静默超窗口 → `stale`；仍在复现 → 交人。默认干跑，`apply=true` 才落盘。**永不自动判 `confirmed`** |
 
 ---
@@ -180,17 +181,18 @@ npm run verify                      # 全部十六步：场景 + CLI + 客户端
 node test/scenarios/run-all.mjs     # 八个场景，277 条断言
 node --test test/cli.test.mjs       # CLI，17 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，22 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
+node --test test/selfaudit.test.mjs  # 自检口径，10 个用例（可疑干净不算欠账 / 不可逆算 / 纯读不改文件）
 node --test test/store.test.mjs      # 状态目录解析，6 个用例（对象形式的 stateDir 必须抛错，不许变成 [object Object]）
 node --test test/state-cache.test.mjs # 状态快照缓存，2 个用例（TTL 内复用同一份快照；聚合抛错仍返回对象）
 node test/smoke-installed.mjs       # 用真 profile 的模块解析冒烟，25 条断言 + 1 条 INFO
 node --test test/fuzz-state.test.mjs     # 状态文件损坏 fuzz，28 条
 node --test test/concurrency.test.mjs    # 并发读改写，3 条（真的开子进程）
 node --test test/judge-matrix.test.mjs   # judge 判定真值表，17 组
-node --test test/tools-robust.test.mjs   # 9 个工具 × 9 类垃圾参数，7 条
+node --test test/tools-robust.test.mjs   # 10 个工具 × 9 类垃圾参数，7 条
 node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序对照），8 条
 node test/panel-behavior.test.mjs        # 面板前端真执行，42 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，3 条（浅色覆盖 / 深色默认 / 状态色走变量）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（96 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（100 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
@@ -226,7 +228,7 @@ npm run install -- --check          # profile 登记体检查（不写盘）
 
 查进程启动时间这一步本身踩过两个环境坑：`spawnSync pwsh ENOENT`（`pwsh` 不在 PATH 里）与 `spawnSync powershell ETIMEDOUT`（5.1 冷启动在沙箱里能超过 12 秒）。所以候选表是「`pwsh` → `pwsh.exe` → 绝对路径的 `powershell.exe` → `powershell.exe` → `powershell`」，5.1 给 30 秒超时。全都拿不到时返回 `unclear` —— 探测失败从不被写成「未加载」或「已加载」。
 
-`smoke-installed.mjs` 用 `createRequire(profile/package.json)` → `require.resolve("dsh-autonomy")` 走真实解析，断言 `export const name` / `apply` / `loadConfig` / 8 工具 / section / 三条钩子 / patch 行。它抓到过一个本地测试永远抓不到的缺陷：插件没有导出 `name`。后来又加了七条**形状**断言（`output.schema` + 可调用的 `output.render`、`parameters.type === "object"` 且有 `properties`、工具名符合宿主命名规则、`description` 不空、`execute` 是函数、`render({}, "hello")` 返回 `[{type:"text",text:"hello"}]`、`render({}, null)` 返回空串），因为假 `ctx.register` 什么都不校验 —— **替身太宽容等于没测**。它**不再**断言「profile bundles 里有我」—— 装上了和启用了是两件事，把它写成断言会让「安全禁用」表现为「安装坏了」，所以那一条只以 `[INFO]` 输出。
+`smoke-installed.mjs` 用 `createRequire(profile/package.json)` → `require.resolve("dsh-autonomy")` 走真实解析，断言 `export const name` / `apply` / `loadConfig` / 10 工具 / section / 三条钩子 / patch 行。它抓到过一个本地测试永远抓不到的缺陷：插件没有导出 `name`。后来又加了七条**形状**断言（`output.schema` + 可调用的 `output.render`、`parameters.type === "object"` 且有 `properties`、工具名符合宿主命名规则、`description` 不空、`execute` 是函数、`render({}, "hello")` 返回 `[{type:"text",text:"hello"}]`、`render({}, null)` 返回空串），因为假 `ctx.register` 什么都不校验 —— **替身太宽容等于没测**。它**不再**断言「profile bundles 里有我」—— 装上了和启用了是两件事，把它写成断言会让「安全禁用」表现为「安装坏了」，所以那一条只以 `[INFO]` 输出。
 
 ---
 
