@@ -8,7 +8,7 @@
  *   node scripts/release.mjs --bump patch --notes "..." --no-push
  *
  * 固定顺序（不要改）：
- *   1. 校验    npm run verify（13 步全绿）
+ *   1. 校验    npm run verify（步数从 package.json 现算，不写死）
  *   2. bump    package.json 的 version
  *   3. 记账    CHANGELOG.md 在 [Unreleased] 之下插入本次版本小节
  *   4. 打包    releases/<name>-v<ver>.zip（排除 .git/.state/.test-tmp/releases 等）
@@ -103,7 +103,9 @@ function resolveToken() {
 const token = skipPush ? "" : resolveToken();
 
 // ── 1. 校验 ────────────────────────────────────────────────────────────────
-log("跑 npm run verify（13 步）");
+// 步数从 package.json 现算：写死过一次「13 步」，等 verify 长到 21 步时日志就开始说谎。
+const verifySteps = String(JSON.parse(fs.readFileSync(pkgPath, "utf8")).scripts?.verify ?? "").split(" && ").filter(Boolean).length;
+log(`跑 npm run verify（${verifySteps} 步）`);
 try {
   // Windows 下没有 npm 可执行文件，只有 npm.cmd，且必须 shell:true（A-DSH 发布脚本通病）。
   const isWin = process.platform === "win32";

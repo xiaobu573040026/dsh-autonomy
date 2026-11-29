@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.3] — 2026-11-29
+
+- 发布脚本自查：verify 步数改为从 package.json 现算（写死过 13 步，长到 21 步后日志说谎）；同时带上锚点侧 bi-temporal 全套（v0.3.2 内容不变）
+
 ## [0.3.2] — 2026-11-29
 
 - 锚点侧 bi-temporal：supersede 钉住 validUntil 且不删记录（撤掉一条结论不再等于删掉它）、anchorFactAt 回放「那天这条锚点说的是什么」、recall 默认跳过已失效锚点；21 步 verify + 549 条断言 + 109 个导出
