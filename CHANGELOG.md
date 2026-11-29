@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.1.1] — 2026-11-29
+
+- 同步真机修复：浅色主题配色令牌、stateDir 字符串化修复、summary 三角可发现性
+
 ## [0.1.0] — 2026-11-29
 
 - 首个发布版本：自我治理插件（闸门 / 锚点 / 知识库 / 工具自发现 / 跨会话目标）。

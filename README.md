@@ -146,14 +146,25 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 > 改这个文件后**必须重启宿主**才会生效（A-DSH62：改源码 ≠ 改运行中的插件），且客户端 bundle 由浏览器加载，刷新页面未必够。
 
+### 配色必须跟随宿主主题（2026-11-29 真机事故）
+
+第一版把颜色按深色主题写死（`#e5e7eb` 文字 + `rgba(255,255,255,0.028)` 卡片底）。宿主切到浅色主题后，面板变成**白底白字**：六张卡的数据一个不少，人却几乎看不见。数据正确 ≠ 界面可用。
+
+现在 `lib/client.js` 的 `T` 表把文字、背景、边框、圆角、字体全部映射到宿主的 `--dsw-*` 设计令牌（`--dsw-alias-label-primary` / `--dsw-alias-bg-layer-1` / `--dsw-alias-border-l2` / `--dsw-radius-md` / `--dsw-font-mono`…），每项都带回退值，因此宿主没定义时也不会掉成不可读。
+
+令牌名不是猜的，有两条实证：宿主自己的 `assets/index-*.css` 里就在用它们（`background:var(--dsw-alias-bg-layer-1)`、`color:var(--dsw-alias-label-primary)` 等 110 个 `--dsw-*`；同文件还用 `light-dark()` 做深/浅切换），第三方插件 `dsh-better-sidebar` 也引用同一批。
+
+两条静态契约把它钉住（`test/client.test.mjs`）：令牌表之外不允许出现任何写死的 6 位 hex；`T` 的每一项都必须以 `var(--dsw-` 开头。独立控制台（`lib/panel.js`）同理：深色仍是默认，另加 `@media (prefers-color-scheme:light)` 覆盖，状态色与代码块底色全部提成变量（`test/panel-theme.test.mjs`）。
+
 ## 验证
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部十三步：场景 + CLI + 客户端 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 签名表
+npm run verify                      # 全部十五步：场景 + CLI + 客户端 + 状态目录 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，277 条断言
 node --test test/cli.test.mjs       # CLI，15 个用例
-node --test test/client.test.mjs    # 客户端面板载荷，13 个用例（桩 React + 假 ModuleLoader；含三槽 / label 函数 / main 页断言）
+node --test test/client.test.mjs    # 客户端面板载荷，15 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约）
+node --test test/store.test.mjs      # 状态目录解析，6 个用例（对象形式的 stateDir 必须抛错，不许变成 [object Object]）
 node test/smoke-installed.mjs       # 用真 profile 的模块解析冒烟，25 条断言 + 1 条 INFO
 node --test test/fuzz-state.test.mjs     # 状态文件损坏 fuzz，28 条
 node --test test/concurrency.test.mjs    # 并发读改写，3 条（真的开子进程）
@@ -161,7 +172,8 @@ node --test test/judge-matrix.test.mjs   # judge 判定真值表，17 组
 node --test test/tools-robust.test.mjs   # 8 个工具 × 9 类垃圾参数，7 条
 node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序对照），8 条
 node test/panel-behavior.test.mjs        # 面板前端真执行，42 条
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（85 个导出）
+node --test test/panel-theme.test.mjs     # 独立控制台主题契约，3 条（浅色覆盖 / 深色默认 / 状态色走变量）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（92 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
@@ -237,7 +249,7 @@ npm run install -- --check          # profile 登记体检查（不写盘）
 | 枚举宿主的工具注册表 | ❓ 未确认：`ctx.tools` 只暴露 `register/guard/checkGuards/restrict`。`autonomy_scan action=probe` 会在真宿主上如实回答 |
 | 接管上下文压缩 | ❌ 已被 `billion-context` 接管（`compaction-basic` 的 `auto:false` + preset 级 overlay），不该再写第二个 |
 | 修改系统提示 / 加 HTTP 路由 | ✅ |
-| 把状态卡内嵌进插件详情页 | ✅ 客户端 bundle（`lib/client.js`，`plugins.detail.section`，order 60）。契约取自 dsh-ops 实证；真机渲染需重启后确认 |
+| 把状态卡内嵌进插件详情页 | ✅ 客户端 bundle（`lib/client.js`，`plugins.detail.section`，order 60）。契约取自 dsh-ops 实证；**真机已确认**（2026-11-29 07:46 截图：侧栏「智囊」→ 页内六卡 = 锚点 196 / 目标 2 / 未决假设 11 / 闸门拦截 2809，与 `verify-host` 读数一致） |
 
 「永不停止」因此落实为三件可做到底的事：**目标栈落盘**（允许停，但 `blocked` 必须写理由）+ **进度节拍注入**（汇报是插入不是替代）+ **停滞检测**（把"在等"和"在转圈"区分开）。
 
