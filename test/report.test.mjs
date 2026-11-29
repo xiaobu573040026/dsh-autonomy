@@ -16,7 +16,7 @@ const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), "report-"));
 test("六个段落都在（自检/分诊/未决/目标/锚点/体量）", () => {
   const root = dir();
   const md = renderReport(buildReport(root));
-  for (const title of ["## 1. 自检十项", "## 2. 假设分诊", "## 3. 未决假设", "## 4. 目标栈", "## 5. 锚点网络", "## 6. 数据体量"]) {
+  for (const title of ["## 1. 自检十项", "## 2. 假设分诊", "## 3. 未决假设", "## 4. 目标栈", "## 5. 锚点网络", "## 6. 数据体量", "## 7. 运行跨度"]) {
     assert.ok(md.includes(title), `缺段落：${title}`);
   }
   assert.ok(md.includes("纯读"), "报告必须自己声明是纯读的");

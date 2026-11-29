@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-29T18:12:51.714Z｜文件 17 个｜导出 115 个
+生成时间：2026-11-29T18:26:23.008Z｜文件 18 个｜导出 118 个
 
 ## 速查表（按文件）
 
@@ -125,6 +125,9 @@
 | `lib/core/store.js` | `writeJson` | `file, value` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/triage.js` | `renderReview` | `result` | 变量 lines |  |
 | `lib/core/triage.js` | `renderTriage` | `result` | string \| 数组 |  |
+| `lib/core/uptime.js` | `fmtSpan` | `ms` | string |  |
+| `lib/core/uptime.js` | `hasState` | `stateRoot` | 变量 fs \| boolean |  |
+| `lib/core/uptime.js` | `renderSpan` | `span` | 数组 |  |
 | `lib/index.js` | `apply` | `ctx, injectedConfig` | 变量 ctx \| undefined \| 调用 guard(execution, decision)(…) \| 变量 decision | 是 |
 | `lib/index.js` | `loadConfig` | `raw` | 对象 |  |
 | `lib/panel.js` | `panelHTML` | `options = {}` | string |  |

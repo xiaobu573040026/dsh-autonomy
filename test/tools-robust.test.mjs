@@ -19,6 +19,7 @@ import { pathToFileURL } from "node:url";
 
 import { apply, loadConfig } from "../lib/index.js";
 import { makeCtx, tempState, findTool, exec } from "./scenarios/harness.mjs";
+import { EXPECTED_TOOLS } from "../lib/core/uptime.js";
 
 /**
  * 工具的第二个参数（execute(args, exec)）只用到 agent / signal / callId。
@@ -60,6 +61,14 @@ function boot() {
   apply(ctx, loadConfig({ stateDir: state }));
   return { state, ctx };
 }
+
+test("注册的工具名与 uptime 的期望名单逐一相等（两处漂移必须红）", () => {
+  // 期望名单在 lib/core/uptime.js（不能从 tools.js 导入，会成环），
+  // 所以用一条断言把两处钉在一起：加工具忘了改名单，这里先红。
+  const { ctx } = boot();
+  const names = ctx._tools.map((t) => t.name);
+  assert.deepEqual([...names].sort(), [...EXPECTED_TOOLS].sort());
+});
 
 test("11 个工具都注册了（先确认前提，否则下面全是空过）", () => {
   const { ctx } = boot();

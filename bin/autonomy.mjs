@@ -19,6 +19,7 @@ import { loadPending, reopenHypothesis, resolveHypothesis, validityOf, validityS
 import { abandonedReview, renderReview, triagePending, renderTriage } from "../lib/core/triage.js";
 import { buildPack, mergePack, readPackFile, renderPack, writePackFile } from "../lib/core/pack.js";
 import { buildReport, renderReport } from "../lib/core/report.js";
+import { renderSpan, runtimeSpan } from "../lib/core/uptime.js";
 import { renderAudit, selfAudit } from "../lib/core/selfaudit.js";
 import { loadObjectives, loadSteps, renderDriverState } from "../lib/core/driver.js";
 import { renderKpi } from "../lib/core/economics.js";
@@ -342,6 +343,13 @@ function main() {
           `\n${row.id}  ${row.outcome}  (${row.tool})  出现 ${row.occurrences} 次  已挂 ${fmtSpan(validitySpan(row))}（自 ${String(validityOf(row).from ?? "—").slice(0, 16).replace("T", " ")}）\n  ${row.hypothesis}\n  必须测：${(row.mustTest ?? []).join("；")}\n  原始输出：\n${String(row.head ?? "").split("\n").map((l) => `    ${l}`).join("\n")}\n`,
         );
       }
+      return;
+    }
+
+    case "uptime": {
+      // 缺口⑦：长跑这件事缺的是读数不是实验。--json 出结构化，方便脚本轮询。
+      const span = runtimeSpan(stateRoot);
+      emit(options.json ? `${JSON.stringify(span, null, 2)}\n` : `${renderSpan(span)}\n`);
       return;
     }
 

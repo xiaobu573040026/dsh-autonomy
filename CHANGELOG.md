@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.11] — 2026-11-29
+
+- 运行跨度：把「真宿主长跑未验证」变成可查读数（事件时间跨度 / 注册快照时间与工具齐全度 / 事件与闸门条数），verdict 四档 empty|short|unverified|ok；报告新增第 7 节「运行跨度」+ CLI uptime + 期望工具名单一致性测试
+
 ## [0.3.10] — 2026-11-29
 
 - 自检第十项 recall-noise：反复被召回却没有任何锚点引用 → warn（与冷锚点互补，抓触发词太宽）；CLI resolve 支持 --evidence/--reason/--note 且不会把选项名写进证据
