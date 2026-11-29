@@ -51,3 +51,13 @@ test("README 的命令表覆盖 CLI 的每个 case（新命令忘了写进文档
   );
   assert.deepEqual(missing, [], `CLI 有但 README 没写的命令：${missing.join("、")}`);
 });
+
+test("文档标题里不许写模块数（写到「八个」时实际已经十三节）", () => {
+  const design = fs.readFileSync(path.join(here, "..", "docs", "design.md"), "utf8");
+  // 事故：标题长期写「## 2. 八个模块」，而 2.1–2.10 + 三个后续模块段实际是 13 节。
+  // 数字型标题必然过期，所以直接禁止这一类写法；要表达规模就让它自己数出来。
+  const bad = design.match(/^##+ .{0,8}[一二三四五六七八九十]+个模块.*$/m);
+  assert.equal(bad, null, `标题里写死了模块数（会过期）：${bad?.[0] ?? ""}`);
+  const sections = (design.match(/^### 2\.\d+ /gm) || []).length;
+  assert.ok(sections >= 8, `design 的 2.x 小节只有 ${sections} 节，可能被误删`);
+});

@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.15] — 2026-11-29
+
+- 覆盖守卫第 5 条：文档标题不许写死模块数（标题写「八个模块」时实际已 13 节：2.1–2.10 + 交接报告 + 可移植包 + 覆盖守卫）；断言 623 条
+
 ## [0.3.14] — 2026-11-29
 
 - 覆盖守卫补第 4 条：README 的命令表必须覆盖 CLI 的每个 case（当时 19 个命令只写了 12 个，补上 triage/audit/review/report/pack/uptime/anchors 子命令）；断言 622 条
