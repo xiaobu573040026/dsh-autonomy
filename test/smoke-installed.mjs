@@ -3,7 +3,7 @@
  *
  * 它回答三个问题：
  *  1. profile 能不能解析到 dsh-autonomy（junction + package.json exports 是否成立）
- *  2. 真模块解析出来的 lib/index.js 能不能 apply 且把 8 个工具都注册上
+ *  2. 真模块解析出来的 lib/index.js 能不能 apply 且把 9 个工具都注册上
  *  3. bundle patch 文件在不在、能不能读到 insert 行（宿主靠它加载）
  *
  * 它**不**回答"宿主重启后是否真的加载了" —— 那需要重启 DSH 才能观察到。
@@ -46,8 +46,8 @@ if (entry) {
   if (returned && typeof returned.then === "function") await returned;
 
   const mine = ctx._tools.map((tool) => tool.name).filter((name) => name.startsWith("autonomy_"));
-  check("注册了 8 个 autonomy_* 工具", mine.length === 8, mine.join(","));
-  check("8 个工具名字齐全", ["state", "anchor", "recall", "resolve", "kb", "goal", "context", "scan"].every((k) => mine.includes(`autonomy_${k}`)), mine.join(","));
+  check("注册了 9 个 autonomy_* 工具", mine.length === 9, mine.join(","));
+  check("9 个工具名字齐全", ["state", "anchor", "recall", "resolve", "kb", "goal", "context", "scan", "triage"].every((k) => mine.includes(`autonomy_${k}`)), mine.join(","));
   check("注册了系统提示 section", ctx._sections.some((s) => s.name === "dsh-autonomy:rules"), ctx._sections.map((s) => s.name).join(","));
   check("挂了 pre-execute 闸门", (ctx._handlers.get("tools/pre-execute") ?? []).length >= 1);
   check("挂了 tools/result 捕获", (ctx._handlers.get("tools/result") ?? []).length >= 1);

@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-28T22:36:11.591Z｜文件 13 个｜导出 92 个
+生成时间：2026-11-29T13:52:41.246Z｜文件 14 个｜导出 95 个
 
 ## 速查表（按文件）
 
@@ -62,11 +62,13 @@
 | `lib/core/gate.js` | `sessionIdOf` | `execution` | 需读源码 |  |
 | `lib/core/gate.js` | `unresolvedL2` | `stateRoot, { limit = 5 } = {}` | 数组（变量名 rows） |  |
 | `lib/core/judge.js` | `associationScore` | `a, b` | { score, signals, related, sharedTriggers } |  |
+| `lib/core/judge.js` | `canonicalToolName` | `name` | 变量 TOOL_ALIASES \| 变量 bare \| 变量 raw |  |
 | `lib/core/judge.js` | `classifyResult` | `execution, result` | { outcome, signals, text, bytes, exitCode } \| { outcome, signals, text, bytes, exitCode, code } |  |
 | `lib/core/judge.js` | `compressible` | `input` | { compressible, false, reason, pins } \| { compressible, true, reason, pins } |  |
 | `lib/core/judge.js` | `extractExitCode` | `text` | 变量 match \| undefined |  |
 | `lib/core/judge.js` | `gateLevel` | `input` | { level, reasons } |  |
 | `lib/core/judge.js` | `isAllZero` | `text` | boolean \| 需读源码 |  |
+| `lib/core/judge.js` | `isCrossBoundary` | `execution` | boolean \| 变量 CROSS_BOUNDARY_NAMES |  |
 | `lib/core/judge.js` | `isIrreversible` | `execution` | boolean \| 变量 IRREVERSIBLE_PATTERNS |  |
 | `lib/core/judge.js` | `isProbeMiss` | `execution, text, outcome` | boolean \| 变量 PROBE_MISS |  |
 | `lib/core/judge.js` | `isSelfReporting` | `execution` | boolean \| 变量 SELF_REPORTING |  |
@@ -102,6 +104,7 @@
 | `lib/core/store.js` | `withLockRetry` | `lock, fn, { tries = 10, waitMs = 50 } = {}` | 数组（变量名 result） |  |
 | `lib/core/store.js` | `writeAtomic` | `file, text` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `writeJson` | `file, value` | 无 return（可能抛异常或纯副作用） | 是 |
+| `lib/core/triage.js` | `renderTriage` | `result` | string \| 数组 |  |
 | `lib/index.js` | `apply` | `ctx, injectedConfig` | 变量 ctx \| undefined \| 调用 guard(execution, decision)(…) \| 变量 decision | 是 |
 | `lib/index.js` | `loadConfig` | `raw` | 对象 |  |
 | `lib/panel.js` | `panelHTML` | `options = {}` | string |  |

@@ -185,11 +185,50 @@ export async function run() {
     const dir4 = tempState("s7-f8d");
     const ctx4 = makeCtx();
     const state4 = makeState();
-    apply(ctx4, { stateDir: dir4 });
+    // maxOpen 放宽到 20：这一段要验的是"豁免生效没有"，不是"上限封顶"。
+    // 默认 maxOpen=3，第 4 条会被记 suppressed，于是用例失败得看不出原因。
+    apply(ctx4, { stateDir: dir4, maxOpen: 20 });
     await callTool(ctx4, state4, "pwsh", { command: "npm run verify" }, { content: [{ type: "text", text: HITS }] });
     check("F8d 测试/校验类命令（退出码 0）的输出不判可疑（它本来就打印失败路径）", loadPending(dir4).length === 0, `${loadPending(dir4).length} 条`);
     await callTool(ctx4, state4, "pwsh", { command: "node build/check.mjs" }, { content: [{ type: "text", text: HITS }] });
     check("F8d 但普通 node 脚本（非自报告命令）输出同样的文字仍然判可疑", loadPending(dir4).length === 1, `${loadPending(dir4).length} 条`);
+
+    // ---- F8e：跨边界命令 —— 输出的 errno 是**被测系统**的返回值，不是本工具坏了。
+    // 真机三条同族假设（H-149/H-152/H-153，2026-11-29）：`wsl.exe ...gcc ...; adb.exe push ...`
+    // 的输出里有 `socket(NETLINK_XFRM) -> -1 errno=13 (Permission denied)`，而那批命令
+    // 全都成功了（同一份输出里 adb 报 `1 file pushed`、产物 646584 字节带 sha256）。
+    const DEVICE_OUT = "=== 2) NETLINK_XFRM ===\nsocket(NETLINK_XFRM) -> -1 errno=13 (Permission denied)\n=== 1) unshare ===\nunshare -> -1 errno=22 (Invalid argument)";
+    await callTool(ctx4, state4, "pwsh", { command: "wsl.exe aarch64-linux-gnu-gcc -O2 -o x y.c; adb.exe push x /data" }, { content: [{ type: "text", text: DEVICE_OUT }] });
+    check("F8e 跨边界命令（wsl.exe/adb.exe）输出里的 errno 不算本工具可疑", loadPending(dir4).length === 1, `${loadPending(dir4).length} 条（应仍是 F8d 那 1 条）`);
+    await callTool(ctx4, state4, "pwsh", { command: "cd C:/repo && wsl.exe bash t5.sh" }, { content: [{ type: "text", text: DEVICE_OUT }] });
+    check("F8e 带 cd 前缀的跨边界命令同样豁免（真机上几乎每条都先 cd）", loadPending(dir4).length === 1, `${loadPending(dir4).length} 条`);
+    // 真机第二个变体（H-164/H-166）：工具名不是裸名，是绝对路径，甚至带引号和空格。
+    await callTool(ctx4, state4, "pwsh", { command: "C:\\Users\\SGY666\\Desktop\\Note11Tpro\\adb.exe -s DEV shell \"uname -r\"" }, { content: [{ type: "text", text: DEVICE_OUT }] });
+    check("F8e 绝对路径的 adb.exe 也算跨边界（真机上就是这种写法）", loadPending(dir4).length === 1, `${loadPending(dir4).length} 条`);
+    await callTool(ctx4, state4, "pwsh", { command: "\"C:\\Program Files\\platform-tools\\adb.exe\" shell id" }, { content: [{ type: "text", text: DEVICE_OUT }] });
+    check("F8e 引号包裹的带空格路径同样认（按可执行体名字判断，不按字面前缀）", loadPending(dir4).length === 1, `${loadPending(dir4).length} 条`);
+    await callTool(ctx4, state4, "pwsh", { command: "node build/adb.js push" }, { content: [{ type: "text", text: DEVICE_OUT }] });
+    check("F8e 对照：本地脚本 build/adb.js 不算跨边界（头是 node）", loadPending(dir4).length === 2, `${loadPending(dir4).length} 条`);
+    const trace = readJsonl(at(dir4, LAYOUT.gates)).rows.filter(
+      (row) => row.kind === "exempt" && (row.reasons ?? []).some((r) => String(r).startsWith("cross-boundary")),
+    );
+    check("F8e 豁免必须留痕：gates.jsonl 里能查到 kind=exempt 的 cross-boundary 行", trace.length >= 2, `${trace.length} 条留痕`);
+    await callTool(ctx4, state4, "pwsh", { command: "node build/check.mjs --tool wsl.exe" }, { content: [{ type: "text", text: DEVICE_OUT }] });
+    check("F8e 对照：wsl.exe 只出现在参数里不算跨边界，仍判可疑", loadPending(dir4).length === 3, `${loadPending(dir4).length} 条`);
+
+    // ---- F8f：真机工具名带 ops_ 前缀，豁免必须按行为匹配而不是字面量。
+    // 实测（2026-11-29，gates.jsonl）：ops_inspect_local_file 32 次、ops_bash 68 次、
+    // ops_grep 6 次可疑 —— 全是拿无前缀名字写的判据在真机上一条都没生效。
+    const dir5 = tempState("s7-f8f");
+    const ctx5 = makeCtx();
+    const state5 = makeState();
+    apply(ctx5, { stateDir: dir5 });
+    await callTool(ctx5, state5, "ops_inspect_local_file", { path: "lib/client.js" }, { content: [{ type: "text", text: HITS }] });
+    check("F8f ops_inspect_local_file（真机读文件工具名）读到的 error: 不建假设", loadPending(dir5).length === 0, `${loadPending(dir5).length} 条`);
+    await callTool(ctx5, state5, "ops_bash", { command: "cat .state/pending.jsonl" }, { content: [{ type: "text", text: HITS }] });
+    check("F8f ops_bash 的查询类命令（cat 日志）不建假设", loadPending(dir5).length === 0, `${loadPending(dir5).length} 条`);
+    await callTool(ctx5, state5, "ops_bash", { command: "node build/check.mjs" }, { content: [{ type: "text", text: HITS }] });
+    check("F8f 对照：ops_bash 跑脚本的输出是结论，仍判可疑", loadPending(dir5).length === 1, `${loadPending(dir5).length} 条`);
   }
 
   {

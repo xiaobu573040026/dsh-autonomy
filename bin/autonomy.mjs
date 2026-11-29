@@ -13,9 +13,10 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../lib/index.js";
-import { resolveStateDir, dirSize, at, LAYOUT, readJson } from "../lib/core/store.js";
+import { resolveStateDir, dirSize, at, LAYOUT, readJson, readJsonl } from "../lib/core/store.js";
 import { loadAnchors, consistency, renderAnchorsMarkdown } from "../lib/core/anchors.js";
 import { loadPending, resolveHypothesis } from "../lib/core/gate.js";
+import { renderTriage, triagePending } from "../lib/core/triage.js";
 import { loadObjectives, loadSteps, renderDriverState } from "../lib/core/driver.js";
 import { renderKpi } from "../lib/core/economics.js";
 import { renderCatalog, renderDiscovered } from "../lib/core/catalog.js";
@@ -37,6 +38,8 @@ const USAGE = `dsh-autonomy 命令行
   anchors conflicts   可能冲突的锚点对（同域内触发词重叠）—— 与 autonomy_state 同一份数据
   anchors orphans     孤立锚点（无 links）—— 孤立锚点等于没有锚点
   pending             列出未决假设（含原始输出片段）
+  triage              分诊未决假设：同工具之后成功过的判 refuted，久不复现的判 stale
+                      默认干跑只给建议，加 --apply 才真的关（剩下的「要人看」永不自动关）
   import <file.md>    把 Markdown 锚点库（如 work/refs/ANCHORS.md）导入锚点网络
                       幂等：已存在的 id 跳过；links 指向不存在的条目会被记进报告
   export <file.md>    把锚点网络导出成同一种 Markdown（可再 import 回来）
@@ -64,6 +67,7 @@ function parseArgv(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--json") options.json = true;
+    else if (arg === "--apply") options.apply = true;
     else if (arg === "--out") {
       options.out = argv[i + 1] ?? "";
       i += 1;
@@ -268,6 +272,43 @@ function main() {
           `\n${row.id}  ${row.outcome}  (${row.tool})  出现 ${row.occurrences} 次\n  ${row.hypothesis}\n  必须测：${(row.mustTest ?? []).join("；")}\n  原始输出：\n${String(row.head ?? "").split("\n").map((l) => `    ${l}`).join("\n")}\n`,
         );
       }
+      return;
+    }
+
+    case "triage": {
+      // 干跑默认，--apply 才写。关闭假设是改状态，默认改状态的工具必须显式要。
+      const pending = loadPending(stateRoot);
+      const gates = readJsonl(at(stateRoot, LAYOUT.gates)).rows;
+      const records = readJsonl(at(stateRoot, LAYOUT.hypotheses)).rows;
+      const result = triagePending({ pending, gates, records });
+
+      if (options.json) {
+        emit(`${JSON.stringify(result, null, 2)}\n`);
+        if (!options.apply) return;
+      } else {
+        emit(`${renderTriage(result)}\n`);
+      }
+
+      if (!options.apply) {
+        if (result.summary.refutable + result.summary.stale > 0) {
+          emit("\n干跑：以上只是建议。加 --apply 才会真的关掉这些假设。\n");
+        }
+        return;
+      }
+
+      let closed = 0;
+      for (const item of [...result.autoResolvable, ...result.stale]) {
+        const verdict = item.verdict ?? "abandoned";
+        try {
+          resolveHypothesis(stateRoot, item.id, verdict, { evidence: item.evidence });
+          closed += 1;
+          emit(`  已关闭 ${item.id} → ${verdict}\n`);
+        } catch (error) {
+          // 单条失败不该中断整批：别的会话可能刚好关掉了同一条（id 已不存在 / 已关闭）。
+          emit(`  跳过 ${item.id}：${error?.message ?? error}\n`);
+        }
+      }
+      emit(`\n关闭 ${closed} 条。剩下的 ${result.escalate.length} 条需要人看现场。\n`);
       return;
     }
 

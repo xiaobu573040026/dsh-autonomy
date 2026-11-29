@@ -31,13 +31,13 @@
 | 事后 | `tools/result`（事件） | 异常结果 → 强制生成待证伪假设；登记不可压条目。自己拦下的调用、探测未命中、读取类工具的报错**不算失败** |
 | 主动 | `agent/pre-step`（waterfall） | 每步前把未完成目标 / 本会话未决假设 / 不可压约束 / L2 欠账 / 降级警告 / 进度节拍插进上下文 |
 
-外加 8 个工具（见下）、一个常驻系统提示段（`dsh-autonomy:rules`，order 10260）、一个可选只读 HTTP 路由 `/dsh-autonomy/api/state`。
+外加 9 个工具（见下）、一个常驻系统提示段（`dsh-autonomy:rules`，order 10260）、一个可选只读 HTTP 路由 `/dsh-autonomy/api/state`。
 
 **安全不变量**：两个 waterfall 都是先 `await next()` 再加工，`next()` 只调一次，任何内部异常都原样返回上游决定，绝不返回 `undefined`（否则宿主每个 turn 都会抛错）。这条不可配置。
 
 ---
 
-## 8 个工具速查
+## 9 个工具速查
 
 | 工具 | 什么时候用 |
 |---|---|
@@ -49,6 +49,7 @@
 | `autonomy_goal` | 目标栈：`set` / `update` / `list`。标 `blocked` 必须给 ≥12 字符理由 |
 | `autonomy_context` | 判定单条输出该不该压（`judge`）、看保真度 KPI（`kpi`）、看压缩政策（`policy`） |
 | `autonomy_scan` | 工具自发现：`status`（每个工具的调用/成功率/判定 + 从工具输出里读到的能力清单）、`probe`（尝试枚举注册表，不能就如实说不能）、`diff`（新增/翻转能力） |
+| `autonomy_triage` | 分诊未决假设：同工具在假设创建**之后**有过成功 → 建议 `refuted` 并给出成功次数；一直没有成功且静默超窗口 → `stale`；仍在复现 → 交人。默认干跑，`apply=true` 才落盘。**永不自动判 `confirmed`** |
 
 ---
 
@@ -185,11 +186,11 @@ node test/smoke-installed.mjs       # 用真 profile 的模块解析冒烟，25 
 node --test test/fuzz-state.test.mjs     # 状态文件损坏 fuzz，28 条
 node --test test/concurrency.test.mjs    # 并发读改写，3 条（真的开子进程）
 node --test test/judge-matrix.test.mjs   # judge 判定真值表，17 组
-node --test test/tools-robust.test.mjs   # 8 个工具 × 9 类垃圾参数，7 条
+node --test test/tools-robust.test.mjs   # 9 个工具 × 9 类垃圾参数，7 条
 node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序对照），8 条
 node test/panel-behavior.test.mjs        # 面板前端真执行，42 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，3 条（浅色覆盖 / 深色默认 / 状态色走变量）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（92 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（95 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
@@ -201,7 +202,7 @@ npm run install -- --check          # profile 登记体检查（不写盘）
 - **s4（51）**：目标栈的写入/校验/流转（title 太短、blocked 缺原因、非法 status、done 后仍可追溯）、**进度节拍是否真的注入**（走满 `reportEvery` 步 → `form=progress`，注入后清零，下一轮重新催）、`maxInjectPerStep` 截断、**`/dsh-autonomy/api/state` 路由是否被注册且返回六段数据**、**`registration` 字段：无失败时 `ok.length === 8`、删掉 `registration.json` 后变 `null`（不知道 ≠ 是零）**、**HTML 控制台路由**（`text/html`、`no-store`、只读、带错误条）、无 `webServer` 时是否静默降级、**系统提示段是否无状态**（写入目标后 section 文本不变）
 - **s5（19）**：否定性断言闸门 —— 「vendor 的 .so 无法复用」这类话能不能白写（不能：要 ≥3 个样本，或改写成「暂未找到方法」）、拒绝文案是否说出「第二十原则」「EDQUOT」「还差几条」、诚实措辞是否**不需要**样本、样本是否真的落盘（`record.samples` / `negativeClaim`）
 - **s6（21）**：L2 证据链 —— 不可逆操作**不拦**（该做），但 `gates.jsonl` 要留下 `kind:"level"` / `level=L2` / `evidenceRef=null` 的欠账；`unresolvedL2` 查得出来、面板与 `pre-step` 摆到眼前（「L2 不是「不许做」」）；带 `sourceCallId` 写锚点即销账、重复销账幂等；普通读操作不留账；`gates.jsonl` 有坏行时统计仍工作
-- **s7（44）**：**插件自己制造的那次事故的回归** —— 自己拦下的调用不产生新假设、`read` 不存在的文件不建假设、读取类不跑词面扫描（同一段文字从 `pwsh` 出来仍要判可疑）、**查询类 shell 命令（`Get-Content`/`Select-String`/`Test-Path`）的输出算数据**（带写入重定向时仍扫词）、**自报告命令（`npm run verify` 退出码 0）不判可疑**（普通 `node x.mjs` 输出同样文字仍判）、超出 `maxOpen` 记 `suppressed` 而不是继续新建、**会话之间互不牵连**、hard 之后观测型工具全放行、8 个工具全注册失败时闸门自动降级为不拦、**有未决假设时 `edit` 放行**（事故里正是它被锁死，连修复都做不了）
+- **s7（59）**：**插件自己制造的那次事故的回归** —— 自己拦下的调用不产生新假设、`read` 不存在的文件不建假设、读取类不跑词面扫描（同一段文字从 `pwsh` 出来仍要判可疑）、**查询类 shell 命令（`Get-Content`/`Select-String`/`Test-Path`）的输出算数据**（带写入重定向时仍扫词）、**自报告命令（`npm run verify` 退出码 0）不判可疑**（普通 `node x.mjs` 输出同样文字仍判）、超出 `maxOpen` 记 `suppressed` 而不是继续新建、**会话之间互不牵连**、hard 之后观测型工具全放行、8 个工具全注册失败时闸门自动降级为不拦、**有未决假设时 `edit` 放行**（事故里正是它被锁死，连修复都做不了）、**F8e 跨边界命令**（`wsl.exe`/`adb.exe` 输出里的 `errno=13 (Permission denied)` 是被测设备的返回值，不判可疑，但必须在 `gates.jsonl` 留 `kind=exempt` 痕迹；`wsl.exe` 只作为参数出现时仍判）、**F8f 真机工具名**（`ops_inspect_local_file` / `ops_bash` 的查询类调用必须和无前缀名同判 —— 原先按字面量比名字，真机上豁免一条都没生效）
 - **s8（32）**：有界增长与四个配置键 —— `rotateJsonl` 轮转后「归档 + 主文件 = 原始行数」（一条都不许丢）、`compactPending` **open 一条都不动**（只归档已关闭）、`autonomy_scan tool=` 报某个工具的失败原文、`COMPRESSION_POLICY` 单一真源、`stallAfter`/`injectEnabled`/`audit`/`allowFirstAnchorWithoutLinks` 四个配置键真的生效（`stallAfter=2` 时第 3 次只读就报停滞）
 
 `s5` 补的是前四个够不到的一层：s1/s2/s3 都在拦**工具输出**，而事故 1 发生在**模型的结论措辞**里。`judge.js` 看得见 `0000000000000000`，看不见「这条路不成立」—— 所以闸门必须落在 `anchors.writeAnchor()` 的硬校验上：否定性措辞要么带 3 个样本，要么写「暂未找到方法（试过 X、Y）」。两条路都通，只是「不成立」不再免费。

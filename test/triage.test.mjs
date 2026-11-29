@@ -1,0 +1,157 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { TRIAGE_REFUTED, renderTriage, triagePending } from "../lib/core/triage.js";
+
+const HOUR = 60 * 60 * 1000;
+const NOW = Date.parse("2026-11-29T20:00:00.000Z");
+
+function hours(n) {
+  return new Date(NOW - n * HOUR).toISOString();
+}
+
+function hypothesis(over = {}) {
+  return {
+    id: "H-001",
+    tool: "ops_bash",
+    status: "open",
+    createdAt: hours(5),
+    lastSeen: hours(5),
+    occurrences: 1,
+    ...over,
+  };
+}
+
+test("创建之后同工具成功过 → 判 refuted，并带上成功样本数", () => {
+  const result = triagePending({
+    pending: [hypothesis()],
+    gates: [
+      { ts: hours(4), tool: "ops_bash", outcome: "ok" },
+      { ts: hours(2), tool: "ops_bash", outcome: "ok" },
+    ],
+    now: NOW,
+  });
+  assert.equal(result.summary.refutable, 1);
+  assert.equal(result.summary.escalate, 0);
+  const item = result.autoResolvable[0];
+  assert.equal(item.id, "H-001");
+  assert.equal(item.verdict, TRIAGE_REFUTED);
+  assert.equal(item.successes, 2);
+  // 最近的成功时间是 2 小时前，不是 4 小时前那个
+  assert.equal(item.lastSuccess, hours(2));
+  assert.match(item.evidence, /成功调用 2 次/);
+});
+
+test("创建之前的成功样本不算：不能拿「以前好过」证明「这次不会坏」", () => {
+  const result = triagePending({
+    pending: [hypothesis({ createdAt: hours(3), lastSeen: hours(1) })],
+    gates: [
+      { ts: hours(9), tool: "ops_bash", outcome: "ok" },
+      { ts: hours(4), tool: "ops_bash", outcome: "ok" },
+    ],
+    now: NOW,
+  });
+  assert.equal(result.summary.refutable, 0, "创建之前的成功不能用来关闭假设");
+  assert.equal(result.summary.escalate, 1, "近期仍在复现且无成功样本 → 交给人");
+});
+
+test("一直没成功且仍在复现 → escalate，绝不自动 confirmed", () => {
+  const result = triagePending({
+    pending: [hypothesis({ createdAt: hours(6), lastSeen: hours(1), occurrences: 4 })],
+    gates: [{ ts: hours(2), tool: "ops_bash", outcome: "error" }],
+    now: NOW,
+  });
+  assert.equal(result.summary.escalate, 1);
+  assert.equal(result.summary.refutable, 0);
+  assert.equal(result.autoResolvable.length, 0);
+  const item = result.escalate[0];
+  assert.equal(item.occurrences, 4);
+  assert.match(item.evidence, /需要人看现场/);
+  assert.doesNotMatch(item.evidence, /confirmed/);
+});
+
+test("静默超过窗口 → stale，代价写在证据里", () => {
+  const result = triagePending({
+    pending: [hypothesis({ createdAt: hours(30), lastSeen: hours(20) })],
+    gates: [],
+    now: NOW,
+  });
+  assert.equal(result.summary.stale, 1);
+  assert.equal(result.summary.escalate, 0);
+  const item = result.stale[0];
+  assert.equal(item.quietHours, 20);
+  assert.match(item.evidence, /真要是隐藏问题/);
+});
+
+test("窗口边界：正好等于 windowMs 算过期，差一点不算", () => {
+  const windowMs = 12 * HOUR;
+  const atBoundary = triagePending({
+    pending: [hypothesis({ createdAt: hours(20), lastSeen: hours(12) })],
+    gates: [],
+    now: NOW,
+    windowMs,
+  });
+  assert.equal(atBoundary.summary.stale, 1, "quietMs == windowMs 应判过期（>=）");
+
+  const justUnder = triagePending({
+    pending: [hypothesis({ createdAt: hours(20), lastSeen: hours(11.9) })],
+    gates: [],
+    now: NOW,
+    windowMs,
+  });
+  assert.equal(justUnder.summary.stale, 0);
+  assert.equal(justUnder.summary.escalate, 1);
+});
+
+test("只处理 open：已关闭的假设不能重复分诊", () => {
+  const result = triagePending({
+    pending: [
+      hypothesis({ id: "H-001", status: "refuted" }),
+      hypothesis({ id: "H-002", status: "abandoned" }),
+      hypothesis({ id: "H-003", status: "open" }),
+    ],
+    gates: [{ ts: hours(1), tool: "ops_bash", outcome: "ok" }],
+    now: NOW,
+  });
+  assert.equal(result.summary.open, 1);
+  assert.deepEqual(result.autoResolvable.map((x) => x.id), ["H-003"]);
+});
+
+test("不同工具的成功样本不能互相救：read 成功关不掉 ops_bash 的假设", () => {
+  const result = triagePending({
+    pending: [hypothesis({ tool: "ops_bash" })],
+    gates: [
+      { ts: hours(3), tool: "read", outcome: "ok" },
+      { ts: hours(2), tool: "grep", outcome: "ok" },
+    ],
+    now: NOW,
+  });
+  assert.equal(result.summary.refutable, 0, "工具之间不共享成功证据");
+  assert.equal(result.summary.escalate, 1);
+});
+
+test("null / undefined / 缺字段的输入不许抛：坏数据只能被跳过", () => {
+  assert.doesNotThrow(() => triagePending({}));
+  assert.doesNotThrow(() => triagePending({ pending: null, gates: null }));
+  assert.doesNotThrow(() => triagePending({ pending: [null, undefined, {}], gates: [null, { tool: "x" }] }));
+  const result = triagePending({ pending: [null, { id: "H-9" }], gates: [] });
+  assert.equal(result.summary.open, 0, "缺 id/tool/createdAt 的行直接跳过");
+});
+
+test("渲染摘要：三种去处各自的措辞与计数", () => {
+  const result = triagePending({
+    pending: [
+      hypothesis({ id: "H-001" }),
+      hypothesis({ id: "H-002", tool: "pwsh", createdAt: hours(30), lastSeen: hours(20) }),
+      hypothesis({ id: "H-003", tool: "read", createdAt: hours(6), lastSeen: hours(1) }),
+    ],
+    gates: [{ ts: hours(2), tool: "ops_bash", outcome: "ok" }],
+    now: NOW,
+  });
+  const text = renderTriage(result);
+  assert.match(text, /未决 3 条：可自动关闭 1 条 \/ 过期 1 条 \/ 要人看 1 条/);
+  assert.match(text, /\[可关\] H-001/);
+  assert.match(text, /\[过期\] H-002/);
+  assert.match(text, /\[要人看\] H-003/);
+  assert.equal(renderTriage({ summary: { open: 0, refutable: 0, stale: 0, escalate: 0 } }), "没有未决假设需要分诊。");
+});

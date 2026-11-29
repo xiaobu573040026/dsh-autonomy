@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-11-29
+
+- 零缺陷：新增假设分诊（triage，按窗口内成功样本裁决，永不自动 confirmed）+ 工具名归一化（真机 ops_ 前缀导致 106 次系统性误报）+ 跨边界命令豁免（wsl/adb 输出是被测内核返回值，按可执行体归一化判断，留 exempt 痕迹）
+
 ## [0.2.2] — 2026-11-29
 
 - 界面重设计（卡片层次/六卡 flex 布局/语义色竖条/工具名成列）+ 修复完整页无法上下滚动：给 CSS.page 的 head/grid/details/foot 钉 flexShrink:0（内容一超高就被压扁，分区只剩标题、页面永远不需要滚动）+ 三条静态契约（滚动三件套 / 子项不收缩 / 令牌表外不许写死 rgb 颜色）
