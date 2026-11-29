@@ -18,6 +18,7 @@ import { loadAnchors, consistency, factConflicts, linkedFrom, renderAnchorsMarkd
 import { loadPending, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { abandonedReview, renderReview, triagePending, renderTriage } from "../lib/core/triage.js";
 import { buildPack, mergePack, readPackFile, renderPack, writePackFile } from "../lib/core/pack.js";
+import { buildReport, renderReport } from "../lib/core/report.js";
 import { renderAudit, selfAudit } from "../lib/core/selfaudit.js";
 import { loadObjectives, loadSteps, renderDriverState } from "../lib/core/driver.js";
 import { renderKpi } from "../lib/core/economics.js";
@@ -327,6 +328,19 @@ function main() {
         );
       }
       return;
+    }
+
+    case "report": {
+      // emit() 自己按 --out 决定写文件还是打印，这里不要重复写盘：
+      // 之前先 fs.writeFileSync 再 emit，结果 emit 又把"已写入…"这句覆盖回文件，长度归零。
+      const markdown = renderReport(buildReport(stateRoot));
+      if (options.json && !outFile) {
+        const report = buildReport(stateRoot);
+        emit(JSON.stringify({ verdict: report.verdict, pending: report.pending.open, anchors: report.anchors.total, objectives: report.objectives.length }, null, 2));
+        break;
+      }
+      emit(markdown);
+      break;
     }
 
     case "audit":

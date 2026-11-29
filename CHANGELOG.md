@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.9] — 2026-11-29
+
+- 交接报告模块：autonomy_report 工具 + CLI report + 六节 Markdown（自检/分诊/未决/目标栈/锚点网络/数据体量），纯读不落盘、数字全部现算；CLI emit 统一出口避免 0 字符覆盖
+
 ## [0.3.8] — 2026-11-29
 
 - 缺口⑧ 改名：hypotheses.jsonl → evidence-ledger.jsonl，含两份并存的按行去重合并迁移（宿主启动与 CLI 各跑一次）

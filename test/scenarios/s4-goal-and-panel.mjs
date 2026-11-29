@@ -186,8 +186,8 @@ export async function run() {
       // 断言要能区分两种"红"：注册失败（failed 非空）与「压根不知道」（文件不存在 ⇒ null）。
       check("面板含 registration 字段", captured !== null && Object.hasOwn(captured, "registration"));
       check(
-        "registration 记录了 10 个工具全部注册成功（假 ctx 不校验，所以这是预期的绿）",
-        Array.isArray(captured?.registration?.ok) && captured.registration.ok.length === 10 && captured.registration.failed.length === 0,
+        "registration 记录了 11 个工具全部注册成功（假 ctx 不校验，所以这是预期的绿）",
+        Array.isArray(captured?.registration?.ok) && captured.registration.ok.length === 11 && captured.registration.failed.length === 0,
         JSON.stringify(captured?.registration ?? null).slice(0, 120),
       );
 

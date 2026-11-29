@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-29T17:48:53.023Z｜文件 16 个｜导出 113 个
+生成时间：2026-11-29T18:00:20.336Z｜文件 17 个｜导出 115 个
 
 ## 速查表（按文件）
 
@@ -101,6 +101,8 @@
 | `lib/core/pack.js` | `readPackFile` | `file` | 变量 parsed |  |
 | `lib/core/pack.js` | `renderPack` | `pack` | 变量 lines |  |
 | `lib/core/pack.js` | `writePackFile` | `pack, file` | { path, file, bytes, counts, null } | 是 |
+| `lib/core/report.js` | `fmtSpan` | `ms` | string \| 变量 hours |  |
+| `lib/core/report.js` | `renderReport` | `report` | 数组 |  |
 | `lib/core/selfaudit.js` | `abandonedVerdict` | `summary` | string \| 变量 suspicious |  |
 | `lib/core/selfaudit.js` | `auditReminder` | `result, { maxItems = 3 } = {}` | null \| 变量 lines |  |
 | `lib/core/selfaudit.js` | `renderAudit` | `result` | 变量 lines |  |
