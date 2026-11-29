@@ -15,8 +15,8 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "../lib/index.js";
 import { resolveStateDir, dirSize, at, LAYOUT, readJson, readJsonl } from "../lib/core/store.js";
 import { loadAnchors, consistency, renderAnchorsMarkdown } from "../lib/core/anchors.js";
-import { loadPending, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
-import { renderTriage, triagePending } from "../lib/core/triage.js";
+import { loadPending, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
+import { abandonedReview, renderReview, triagePending, renderTriage } from "../lib/core/triage.js";
 import { buildPack, mergePack, readPackFile, renderPack, writePackFile } from "../lib/core/pack.js";
 import { renderAudit, selfAudit } from "../lib/core/selfaudit.js";
 import { loadObjectives, loadSteps, renderDriverState } from "../lib/core/driver.js";
@@ -49,6 +49,7 @@ const USAGE = `dsh-autonomy 命令行
   anchors conflicts   可能冲突的锚点对（同域内触发词重叠）—— 与 autonomy_state 同一份数据
   anchors orphans     孤立锚点（无 links）—— 孤立锚点等于没有锚点
   pending             列出未决假设（含原始输出片段）
+  review   复核 abandoned：放弃之后同一工具又成功过几次（只读）
   triage              分诊未决假设：同工具之后成功过的判 refuted，久不复现的判 stale
   audit               自检：L2 缺证据 / 假设挂太久 / 孤立锚点 / 空知识库 / 闸门抑制率
                       默认干跑只给建议，加 --apply 才真的关（剩下的「要人看」永不自动关）
@@ -307,6 +308,22 @@ function main() {
       return;
     }
 
+    case "review": {
+      // 复核 abandoned：当初说"走不通"的，之后同一工具又成功过几次？
+      // 只读，不改判 —— 改判要人看清单后自己 resolve，因为"能用了"不等于"当初那条结论错了"。
+      // 必须 includeClosed：abandoned 是已关闭状态，只读 open 会把这一项清空成「没有问题」。
+      const pending = loadPending(stateRoot, { includeClosed: true });
+      const gates = readJsonl(at(stateRoot, LAYOUT.gates)).rows;
+      const records = readJsonl(at(stateRoot, LAYOUT.hypotheses)).rows;
+      const result = abandonedReview({ pending, gates, records, minSuccesses: options.minSuccesses ?? 3 });
+      if (options.json) {
+        emit(`${JSON.stringify(result, null, 2)}\n`);
+        return;
+      }
+      emit(`${renderReview(result)}\n`);
+      return;
+    }
+
     case "triage": {
       // 干跑默认，--apply 才写。关闭假设是改状态，默认改状态的工具必须显式要。
       const pending = loadPending(stateRoot);
@@ -354,7 +371,10 @@ function main() {
       // resolveHypothesis 成功返回记录、失败抛异常（verdict 非法 / 证据太短 / id 不存在 / 已关闭）。
       // 不能用返回值判断成败 —— 这里如实把异常文本透出去。
       try {
-        const record = resolveHypothesis(stateRoot, targetId, verdict, { evidence });
+        // --reopen：改判已关闭的 abandoned（review 找出的错账走这条路，只允许 abandoned 改出）
+        const record = options.reopen
+          ? reopenHypothesis(stateRoot, targetId, verdict, { evidence, reason: options.reason ?? "" })
+          : resolveHypothesis(stateRoot, targetId, verdict, { evidence });
         emit(`已关闭 ${record.id}：${record.status}\n证据：${record.resolution.evidence}\n`);
       } catch (error) {
         fail(`关闭失败：${error?.message ?? error}`, 1);

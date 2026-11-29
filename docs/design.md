@@ -503,7 +503,7 @@ CLI：`node bin/autonomy.mjs pack export <file.json>` / `pack import <file.json>
 
 `npm run verify` → `node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node test/smoke-installed.mjs`。
 
-八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间 **8 条**、自检口径 **16 条**、可移植包 **10 条** —— 合计 **534 条断言**；`npm run verify` 共 **20 步**（末尾 `api-report --check` 校验 **104 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-30 00:1x，加上跨会话可移植包 pack 后重跑）。
+八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间与改判 **12 条**、自检口径 **16 条**、可移植包 **10 条**、假设分诊与放弃复核 **14 条** —— 合计 **543 条断言**；`npm run verify` 共 **20 步**（末尾 `api-report --check` 校验 **106 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-30 00:1x，加上跨会话可移植包 pack 后重跑）。
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
 |---|---|---|---|
@@ -528,7 +528,7 @@ system-versioned tables、Datomic 的 datoms（断言带 tx，历史不可变只
 **自检模块（self-audit，2026-11-29）**：前面的模块都在"记录"，没有模块回答
 「这套机制本身现在有没有在骗自己」。存量指标看不出来 —— 锚点 206 条、未决 0 条、
 闸门 4000 次判定，数字都好看，但 137 条 L2 欠账正躺在库里。`lib/core/selfaudit.js`
-因此提供八项**主动巡检**（对应 SRE 的黄金信号与错误预算、`dsh doctor` 式的自检、
+因此提供九项**主动巡检**（对应 SRE 的黄金信号与错误预算、`dsh doctor` 式的自检、
 chaos engineering 的"主动去找故障"而不是等告警）：
 
 1. **L2 欠证据**：只算 `irreversible` / `self-claimed` / `conflicts-with-anchor` 三类

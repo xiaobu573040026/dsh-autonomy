@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-29T16:23:04.532Z｜文件 16 个｜导出 104 个
+生成时间：2026-11-29T16:49:45.603Z｜文件 16 个｜导出 106 个
 
 ## 速查表（按文件）
 
@@ -58,6 +58,7 @@
 | `lib/core/gate.js` | `loadPending` | `stateRoot, { includeClosed = false, sessionId } = {}` | 数组（变量名 rows） \| boolean \| 需读源码 \| 变量 row |  |
 | `lib/core/gate.js` | `markEvidence` | `stateRoot, callId, evidenceRef` | null \| 变量 row \| 变量 hit |  |
 | `lib/core/gate.js` | `recordFailure` | `stateRoot, input` | null \| 数组（变量名 rows） \| { record, existing, created, false, occurrences, suppressed } \| { record, null, created, false, occurrences, suppressed, true, openCount } | 是 |
+| `lib/core/gate.js` | `reopenHypothesis` | `stateRoot, id, verdict, resolution` | 数组（变量名 rows） \| 变量 target | 是 |
 | `lib/core/gate.js` | `requiresEvidence` | `row` | boolean \| 需读源码 |  |
 | `lib/core/gate.js` | `resolveHypothesis` | `stateRoot, id, verdict, resolution` | 数组（变量名 rows） \| 变量 target | 是 |
 | `lib/core/gate.js` | `sessionIdOf` | `execution` | 需读源码 |  |
@@ -113,6 +114,7 @@
 | `lib/core/store.js` | `withLockRetry` | `lock, fn, { tries = 10, waitMs = 50 } = {}` | 数组（变量名 result） |  |
 | `lib/core/store.js` | `writeAtomic` | `file, text` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `writeJson` | `file, value` | 无 return（可能抛异常或纯副作用） | 是 |
+| `lib/core/triage.js` | `renderReview` | `result` | 变量 lines |  |
 | `lib/core/triage.js` | `renderTriage` | `result` | string \| 数组 |  |
 | `lib/index.js` | `apply` | `ctx, injectedConfig` | 变量 ctx \| undefined \| 调用 guard(execution, decision)(…) \| 变量 decision | 是 |
 | `lib/index.js` | `loadConfig` | `raw` | 对象 |  |

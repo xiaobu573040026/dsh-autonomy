@@ -113,3 +113,50 @@ test("gate.js 导出的 isValidAt 与自身一致（防止两处各算一遍导�
   const row = { validFrom: "2026-11-28T00:00:00.000Z", validUntil: "2026-11-29T00:00:00.000Z" };
   assert.equal(isValidAt(row, "2026-11-28T12:00:00Z"), gateIsValidAt(row, "2026-11-28T12:00:00Z"));
 });
+
+// ---- 改判通道（reopenHypothesis）----
+// abandoned 会被当成结论用，所以必须能改判；但改判只能从 abandoned 改出、必须留痕。
+
+test("改判：abandoned → refuted 成功，旧 resolution 不丢，history 留痕", async () => {
+  const { recordFailure, resolveHypothesis, reopenHypothesis } = await import("../lib/core/gate.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-reopen-"));
+  const h = recordFailure(dir, { execution: { tool: "ops_bash", command: "wsl.exe id" }, outcome: "error", signals: ["exit:1"], text: "tool call aborted before dispatch" }).record;
+  resolveHypothesis(dir, h.id, "abandoned", { evidence: "先放下这条路，暂时走不通，记着" });
+  const after = reopenHypothesis(dir, h.id, "refuted", {
+    evidence: "放弃之后同一工具又成功 794 次，原始错误是中断而不是能力缺失",
+    reason: "把一次中断当成了能力不可用",
+  });
+  assert.equal(after.status, "refuted");
+  assert.ok(after.history?.length === 1, "改判必须留 history");
+  assert.equal(after.history[0].from, "abandoned");
+  assert.equal(after.history[0].to, "refuted");
+  assert.equal(after.history[0].previousResolution?.evidence, "先放下这条路，暂时走不通，记着", "旧证据不许被覆盖");
+});
+
+test("改判：只能从 abandoned 改出，refuted 不许再翻回去", async () => {
+  const { recordFailure, resolveHypothesis, reopenHypothesis } = await import("../lib/core/gate.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-reopen2-"));
+  const h = recordFailure(dir, { execution: { tool: "edit", command: "edit a.js" }, outcome: "error", signals: ["exit:1"], text: "old_string not found" }).record;
+  resolveHypothesis(dir, h.id, "refuted", { evidence: "确实是我写错 old_string" });
+  assert.throws(() => reopenHypothesis(dir, h.id, "confirmed", { evidence: "想说它其实是能力问题，但这是翻烙饼", reason: "翻烙饼测试用的理由，要够长" }), /只能改判 abandoned/);
+});
+
+test("改判：改判目标不能是 abandoned，且必须给 reason", async () => {
+  const { recordFailure, resolveHypothesis, reopenHypothesis } = await import("../lib/core/gate.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-reopen3-"));
+  const h = recordFailure(dir, { execution: { tool: "pwsh", command: "Get-Date" }, outcome: "error", signals: ["exit:1"], text: "x" }).record;
+  resolveHypothesis(dir, h.id, "abandoned", { evidence: "先放下这条路，暂时走不通，记着" });
+  assert.throws(() => reopenHypothesis(dir, h.id, "abandoned", { evidence: "改成 abandoned 啦，这是无效改判", reason: "无意义改判，只为触发校验" }), /只能是 refuted/);
+  assert.throws(() => reopenHypothesis(dir, h.id, "refuted", { evidence: "改判用的有效证据内容，足够长" }), /reason/);
+});
+
+test("改判：validFrom/validUntil 不被涂抹（改判改的是「现在怎么看」，不是历史）", async () => {
+  const { recordFailure, resolveHypothesis, reopenHypothesis, validityOf } = await import("../lib/core/gate.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-reopen4-"));
+  const h = recordFailure(dir, { execution: { tool: "read", command: "read a.txt" }, outcome: "error", signals: ["exit:1"], text: "unknown tool" }).record;
+  const closed = resolveHypothesis(dir, h.id, "abandoned", { evidence: "先放下这条路，暂时走不通，记着" });
+  const before = validityOf(closed);
+  const after = validityOf(reopenHypothesis(dir, h.id, "refuted", { evidence: "之后 read 成功 300 次以上", reason: "当初把工具名写错当成能力缺失" }));
+  assert.equal(after.from, before.from);
+  assert.equal(after.until, before.until, "区间右端是历史事实，不许被改判涂抹");
+});

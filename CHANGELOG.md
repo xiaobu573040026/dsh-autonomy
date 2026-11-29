@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-11-29
+
+- 自检第 9 项：放弃复核（abandoned 之后同工具成功 ≥3 次即判可疑）+ 改判通道 reopenHypothesis（只允许 abandoned → refuted/confirmed，留 history 不涂抹区间）+ 真实库改正 22 条错账；九项巡检 + 543 条断言 + 106 个导出
+
 ## [0.2.9] — 2026-11-29
 
 - 自检第 8 项：冷锚点巡检 —— autonomy_recall 落盘 recall-hits.jsonl，超过 7 天没被想起的锚点会被点名（冷不代表错，最高 warn）；对应 design.md 缺口 ④「没有反馈能发现这条锚点永远没被想起」

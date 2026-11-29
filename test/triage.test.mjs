@@ -155,3 +155,86 @@ test("渲染摘要：三种去处各自的措辞与计数", () => {
   assert.match(text, /\[要人看\] H-003/);
   assert.equal(renderTriage({ summary: { open: 0, refutable: 0, stale: 0, escalate: 0 } }), "没有未决假设需要分诊。");
 });
+
+// ---- 放弃复核（abandoned review）----
+// 语义：abandoned 不是结论，只是「这条路我暂时走不通」。时间一长它会被当成结论用，
+// 所以要用客观事实（放弃之后同一工具又成功过几次）把它翻出来。
+
+test("放弃复核：放弃之后成功 ≥3 次 → 可疑", async () => {
+  const { abandonedReview } = await import("../lib/core/triage.js");
+  const t0 = Date.parse("2026-11-20T00:00:00.000Z");
+  const r = abandonedReview({
+    pending: [{ id: "H-1", tool: "ops_bash", status: "abandoned", head: "x", resolution: { at: "2026-11-21T00:00:00.000Z" } }],
+    gates: [
+      { tool: "ops_bash", outcome: "ok", ts: "2026-11-22T00:00:00.000Z" },
+      { tool: "ops_bash", outcome: "ok", ts: "2026-11-23T00:00:00.000Z" },
+      { tool: "ops_bash", outcome: "ok", ts: "2026-11-24T00:00:00.000Z" },
+    ],
+    now: t0,
+  });
+  assert.equal(r.summary.abandoned, 1);
+  assert.equal(r.summary.suspicious, 1);
+  assert.equal(r.suspicious[0].successes, 3);
+});
+
+test("放弃复核：只成功 2 次不算可疑（阈值默认 3，可调）", async () => {
+  const { abandonedReview } = await import("../lib/core/triage.js");
+  const gates = [
+    { tool: "pwsh", outcome: "ok", ts: "2026-11-22T00:00:00.000Z" },
+    { tool: "pwsh", outcome: "ok", ts: "2026-11-23T00:00:00.000Z" },
+  ];
+  const base = {
+    pending: [{ id: "H-1", tool: "pwsh", status: "abandoned", resolution: { at: "2026-11-21T00:00:00.000Z" } }],
+    gates,
+  };
+  assert.equal(abandonedReview(base).summary.suspicious, 0);
+  assert.equal(abandonedReview({ ...base, minSuccesses: 2 }).summary.suspicious, 1);
+});
+
+test("放弃复核：放弃之前的成功不算（前置成功说明不了后来又能用）", async () => {
+  const { abandonedReview } = await import("../lib/core/triage.js");
+  const r = abandonedReview({
+    pending: [{ id: "H-1", tool: "edit", status: "abandoned", resolution: { at: "2026-11-21T00:00:00.000Z" } }],
+    gates: [
+      { tool: "edit", outcome: "ok", ts: "2026-11-20T00:00:00.000Z" },
+      { tool: "edit", outcome: "ok", ts: "2026-11-20T01:00:00.000Z" },
+      { tool: "edit", outcome: "ok", ts: "2026-11-20T02:00:00.000Z" },
+    ],
+  });
+  assert.equal(r.summary.suspicious, 0);
+});
+
+test("放弃复核：只认 abandoned，open / refuted 不参与", async () => {
+  const { abandonedReview } = await import("../lib/core/triage.js");
+  const r = abandonedReview({
+    pending: [
+      { id: "H-1", tool: "ops_bash", status: "open", resolution: null },
+      { id: "H-2", tool: "ops_bash", status: "refuted", resolution: { at: "2026-11-21T00:00:00.000Z" } },
+      { id: "H-3", tool: "ops_bash", status: "abandoned", resolution: { at: "2026-11-21T00:00:00.000Z" } },
+    ],
+    gates: [{ tool: "ops_bash", outcome: "ok", ts: "2026-11-22T00:00:00.000Z" }],
+  });
+  assert.equal(r.summary.abandoned, 1);
+});
+
+test("回归（真 bug）：自检第 9 项必须用 includeClosed 读，否则永远报 0 条", async () => {
+  const { selfAudit } = await import("../lib/core/selfaudit.js");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-audit-ab-"));
+  fs.mkdirSync(path.join(dir, "anchors"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "kb"), { recursive: true });
+  const write = (file, rows) => fs.writeFileSync(path.join(dir, file), rows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+  write("pending.jsonl", [
+    { id: "H-1", tool: "ops_bash", status: "abandoned", head: "tool call aborted before dispatch", resolution: { at: "2026-11-21T00:00:00.000Z" } },
+  ]);
+  write("gates.jsonl", [
+    { tool: "ops_bash", outcome: "ok", ts: "2026-11-22T00:00:00.000Z" },
+    { tool: "ops_bash", outcome: "ok", ts: "2026-11-23T00:00:00.000Z" },
+    { tool: "ops_bash", outcome: "ok", ts: "2026-11-24T00:00:00.000Z" },
+  ]);
+  const check = selfAudit(dir, { now: new Date("2026-11-25T00:00:00.000Z") }).checks.find((c) => c.id === "abandoned-suspicious");
+  assert.ok(check, "第 9 项必须存在");
+  assert.equal(check.count, 1, `loadPending 只读 open 时这里会是 0（自欺）：${check.detail}`);
+});
