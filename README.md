@@ -115,6 +115,15 @@ node bin/autonomy.mjs panel                   # 面板地址（宿主 webServer 
 node bin/autonomy.mjs dir                     # 状态目录体积
 node bin/autonomy.mjs import ..\refs\ANCHORS.md   # 把 Markdown 锚点库整份导入（幂等）
 node bin/autonomy.mjs export ..\refs\ANCHORS.export.md  # 反向导出成同样的 Markdown
+node bin/autonomy.mjs anchors contradictions  # 冲突候选：同标题 fact 差异大 / 共享 ≥2 触发词
+node bin/autonomy.mjs anchors refs A-001      # 入边：撒手之前先看清谁会跟着失效
+node bin/autonomy.mjs triage [--apply]        # 分诊：同一工具之后跑通过的那些假设可以关（默认干跑）
+node bin/autonomy.mjs audit                   # 自检十项：L2 欠账 / 挂太久 / 孤立锚点 / 冷锚点 / 召回噪声…（别名 `selfaudit`）
+node bin/autonomy.mjs review                  # 放弃复核：abandoned 里「后来其实能用」的
+node bin/autonomy.mjs report [--out f.md]     # 交接报告七节，纯读现算
+node bin/autonomy.mjs pack export f.json      # 可移植包：只收结论（锚点/知识库/教训），不收流水账
+node bin/autonomy.mjs pack import f.json      # 导入（默认干跑；--apply 才写，本地优先、只追加不覆盖）
+node bin/autonomy.mjs uptime                  # 运行跨度：事件跨度 / 注册快照 / 工具齐全度四档判定
 # 通用选项：--state <目录>    --json    --out <文件>
 ```
 

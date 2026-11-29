@@ -40,3 +40,14 @@ test("verify 链里没有重复步骤（重复跑只是浪费时间，还会掩�
   const dup = steps.filter((s, i) => steps.indexOf(s) !== i);
   assert.deepEqual([...new Set(dup)], [], `重复步骤：${[...new Set(dup)].join("、")}`);
 });
+
+test("README 的命令表覆盖 CLI 的每个 case（新命令忘了写进文档，这里先红）", () => {
+  const readme = fs.readFileSync(path.join(here, "..", "README.md"), "utf8");
+  const cli = fs.readFileSync(path.join(here, "..", "bin", "autonomy.mjs"), "utf8");
+  const cases = [...cli.matchAll(/case "([a-z]+)"/g)].map((m) => m[1]);
+  assert.ok(cases.length >= 15, `CLI case 数异常（${cases.length}）`);
+  const missing = [...new Set(cases)].filter(
+    (name) => !readme.includes(`autonomy.mjs ${name}`) && !readme.includes("`" + name + "`")
+  );
+  assert.deepEqual(missing, [], `CLI 有但 README 没写的命令：${missing.join("、")}`);
+});

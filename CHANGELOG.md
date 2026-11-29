@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.14] — 2026-11-29
+
+- 覆盖守卫补第 4 条：README 的命令表必须覆盖 CLI 的每个 case（当时 19 个命令只写了 12 个，补上 triage/audit/review/report/pack/uptime/anchors 子命令）；断言 622 条
+
 ## [0.3.13] — 2026-11-29
 
 - 覆盖守卫：test/ 下每个测试文件必须在 verify 链里（事故：install/legacy-migration/triage 三个文件共 29 条断言写好却从未被 verify 跑过）+ 非 .test.mjs 场景脚本也必须挂上 + 链里不许重复步骤；verify 25→29 步、断言 621 条
