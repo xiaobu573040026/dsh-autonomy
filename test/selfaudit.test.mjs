@@ -220,3 +220,18 @@ test("冷锚点：召回记录超出窗口不算数，刚写的新锚点给 7 �
   assert.ok(check.items.some((x) => x.id === "A-001"), "过期的召回记录不该把 A-001 洗白");
   assert.ok(!check.items.some((x) => x.id === "A-002"), "新锚点有 7 天宽限期");
 });
+
+// 第 9 项的严重度判定：1 条算巧合，≥3 条或占比 ≥20% 算系统性错账。
+// 真实事故：36 条 abandoned 里 22 条可疑（61%），第一版只报 warn，于是 pre-step
+// 永远不会注入 —— 一个刚修好的发现机制被自己的阈值关掉了。
+test("第 9 项严重度：1 条可疑只算 warn，≥3 条或占比 ≥20% 才是 bad", async () => {
+  const { abandonedVerdict } = await import("../lib/core/selfaudit.js");
+  assert.equal(abandonedVerdict({ abandoned: 36, suspicious: 0 }), "ok", "没有可疑必须是 ok");
+  assert.equal(abandonedVerdict({ abandoned: 36, suspicious: 1 }), "warn", "1 条可能是巧合");
+  assert.equal(abandonedVerdict({ abandoned: 36, suspicious: 3 }), "bad", "3 条已不是巧合");
+  assert.equal(abandonedVerdict({ abandoned: 36, suspicious: 22 }), "bad", "22/36 = 61%，系统性错账");
+  assert.equal(abandonedVerdict({ abandoned: 10, suspicious: 2 }), "bad", "2/10 = 20%，刚好触及占比阈值");
+  assert.equal(abandonedVerdict({ abandoned: 100, suspicious: 2 }), "warn", "2/100 = 2%，仍然是巧合级");
+  assert.equal(abandonedVerdict({ abandoned: 0, suspicious: 0 }), "ok", "空库不许报错也不许报 bad");
+  assert.equal(abandonedVerdict(null), "ok", "缺参数不许抛");
+});

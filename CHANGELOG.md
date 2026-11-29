@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-11-29
+
+- 第 9 项严重度修正：可疑放弃达 3 条或占比 20% 才升级为 bad（原写死 warn，pre-step 只播 bad，等于发现机制被自己阈值关掉）；九项巡检 + 544 条断言 + 107 个导出
+
 ## [0.3.0] — 2026-11-29
 
 - 自检第 9 项：放弃复核（abandoned 之后同工具成功 ≥3 次即判可疑）+ 改判通道 reopenHypothesis（只允许 abandoned → refuted/confirmed，留 history 不涂抹区间）+ 真实库改正 22 条错账；九项巡检 + 543 条断言 + 106 个导出

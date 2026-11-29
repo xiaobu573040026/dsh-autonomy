@@ -181,7 +181,7 @@ npm run verify                      # 全部十六步：场景 + CLI + 客户端
 node test/scenarios/run-all.mjs     # 八个场景，277 条断言
 node --test test/cli.test.mjs       # CLI，17 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，22 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
-node --test test/selfaudit.test.mjs  # 自检九项口径，16 个用例（可疑干净不算欠账 / 冷锚点只报 warn / 纯读不改文件 / 只有 bad 才注入）
+node --test test/selfaudit.test.mjs  # 自检九项口径，17 个用例（可疑干净不算欠账 / 冷锚点只报 warn / 纯读不改文件 / 只有 bad 才注入）
 node --test test/triage.test.mjs   # 假设分诊与放弃复核，14 个用例（同工具之后成功 ≥1 判可关 / 放弃后成功 ≥3 判可疑 / 只认 abandoned）
 node --test test/bitemporal.test.mjs # bi-temporal 区间与改判，12 个用例（左闭右开 / 关闭钉住右端 / abandoned 改判留 history）
 node --test test/pack.test.mjs  # 可移植包，10 个用例
@@ -196,7 +196,7 @@ node --test test/tools-robust.test.mjs   # 10 个工具 × 9 类垃圾参数，7
 node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序对照），8 条
 node test/panel-behavior.test.mjs        # 面板前端真执行，42 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，3 条（浅色覆盖 / 深色默认 / 状态色走变量）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（106 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（107 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
