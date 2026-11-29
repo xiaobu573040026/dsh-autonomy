@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.8] — 2026-11-29
+
+- 跨会话噪声修复：renderPinned 按 sessionId 过滤（6 条新测试）+ writeShard 收字符串会按字符拆开整段知识（改走 toItems 归一）+ design.md 缺口清单对齐实际：bi-temporal 已在 v0.2.4 实现，不再自称未实现
+
 ## [0.2.7] — 2026-11-29
 
 - 跨会话可移植包 memory pack：锚点+知识库+教训聚合成一个可加载的整包，本地优先只追加、冲突只报不改；修 writeShard 传字符串会按字符拆开一整段知识的真 bug

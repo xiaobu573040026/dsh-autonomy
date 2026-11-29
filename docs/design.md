@@ -503,7 +503,7 @@ CLI：`node bin/autonomy.mjs pack export <file.json>` / `pack import <file.json>
 
 `npm run verify` → `node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node test/smoke-installed.mjs`。
 
-八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间 **8 条**、自检口径 **13 条**、可移植包 **10 条** —— 合计 **525 条断言**；`npm run verify` 共 **19 步**（末尾 `api-report --check` 校验 **104 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-30 00:1x，加上跨会话可移植包 pack 后重跑）。
+八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间 **8 条**、自检口径 **13 条**、可移植包 **10 条** —— 合计 **531 条断言**；`npm run verify` 共 **20 步**（末尾 `api-report --check` 校验 **104 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-30 00:1x，加上跨会话可移植包 pack 后重跑）。
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
 |---|---|---|---|
@@ -650,7 +650,7 @@ chaos engineering 的"主动去找故障"而不是等告警）：
 | Voyager | 索引键 = 描述 embedding、入库须过 critic | 本机无 embedding/向量库，改用触发词 + 图扩散 |
 | MemGPT/Letta | 分层预算（70% 警告 / 100% flush） | 本插件不做自动驱逐，宁可留滞也不误删（删错的代价不对称） |
 | A-MEM | 写入即建链（对全库 cosine top-k） | 无向量库；A-MEM 就地改写旧笔记且**不留痕迹**，本插件同样就地合并但每次留 `history` 摘要 —— 差别不在「就地」而在「看不看得出来源」 |
-| Zep/Graphiti | bi-temporal 四时间戳、矛盾只关区间不删 | 目前只有 `createdAt/updatedAt`，时间语义是**未实现的短板** |
+| Zep/Graphiti | bi-temporal、矛盾只关区间不删 | 采用两时间戳（`validFrom`/`validUntil`，左闭右开、关闭时钉住右端、记录不删）；没做到四时间戳 —— 少了「记录何时被写」与「事务何时生效」的分离 |
 | CLAUDE.md / AGENTS.md | 分层 scope、原子条目 | 官方原文：「import 不减 token」；且规则无强制力 —— 所以必须落到 `tools/pre-execute` |
 | Cline Memory Bank | 六文件依赖图、更新四触发 | 文件数太多，本插件压到四段 + JSONL |
 | Aider repo map | PageRank 排序 + token 预算内的骨架 | 本插件压的是"知识条目"不是代码符号，排序用 pin 特征而非 PageRank |
@@ -662,10 +662,10 @@ chaos engineering 的"主动去找故障"而不是等告警）：
 ## 7. 已知缺口（下一步）
 
 1. **接线到压缩器**：没有实现 `compaction` 插件，因此拿不到"哪几段即将被删"这个信号。已用等价补偿顶上：每轮开头从磁盘重注入不可压清单（`form:"pinned"`），模型丢掉的约束会重新出现。差在**主动权** —— 补偿是"删了再补"，接管是"不许删"；前者多花 token，后者不会。
-2. **时间语义**：没有 `t_valid / t_invalid`，锚点被推翻后只能靠 `status` 标记，无法回答"2026-11-27 那天我们以为的真相是什么"。
+2. ~~**时间语义**~~（2026-11-29 已补）：假设记录现在带 `validFrom`/`validUntil`（`isValidAt` 左闭右开），关闭时钉住右端而不删记录，所以「那天我们以为的真相」能问得出来。**仍未做的是锚点侧** —— 锚点只有 `createdAt/updatedAt` 与 `history` 摘要，回答不了「2026-11-27 这条锚点的 fact 是什么」。
 3. **冲突自动检测**：`conflicts-with-anchor` 依赖模型自报。
 4. **触发词质量**：没有反馈机制能发现"这条锚点永远没被想起"。
-5. **`renderPinned` 还按全局读**：`hypotheses.jsonl` 里 `coveredBy === null` 的条目跨会话共享，所以 B 会话的上下文里会看到 A 会话的失败噪声。**不拦人**（闸门已按会话隔离），只是噪声。修法与 F9 同形：给 `renderPinned` 传 `sessionId` 并按它过滤。
+5. ~~**`renderPinned` 还按全局读**~~ **（已修，2026-11-30）**：`renderPinned(stateRoot, { sessionId })` 现在按会话过滤（没有 `sessionId` 的老记录仍保留 —— 字段缺失不等于不属于我），`test/pinned.test.mjs` 6 条钉住。原来的现象与修法见本行历史：`hypotheses.jsonl` 里 `coveredBy === null` 的条目跨会话共享，B 会话会看到 A 会话的失败噪声。
 6. **`tools/pre-execute` 拿不到"这一步在做什么"**：只能看工具名与参数，所以"推进型 vs 取证型"必须靠固定名单判断。名单外的新工具默认按"推进型"处理（宁可误拦也不误放），这会随着 MCP 工具增多而变吵。
 7. **真宿主长跑未验证**：目前只验证了"加载成功 + 出事 + 修复后 223 条回归"与"修复版装回后 F3/F4/F9 在真宿主生效"。F10（工具注册）的修复**尚未在重启后的宿主里确认** —— 判据是 `.state/registration.json` 的 `ok` 是否列出 8 个工具名。长跑（几小时、跨多个会话）同样没有证据。
 8. **命名混淆未改**：`pending.jsonl`（假设）与 `hypotheses.jsonl`（不可压条目登记）两个名字都像"假设"，我自己第一次统计时就读错了文件（A-DSH60）。改名的成本是破坏性迁移，暂以文档与注释区分；下一次有迁移窗口时应该改。
