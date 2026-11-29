@@ -178,3 +178,45 @@ test("提醒：bad 级带标题、计数、修法；超过 maxItems 时给出剩
 test("提醒：count 为 0 的 bad 项不算（severity 与 count 要同时成立）", () => {
   assert.equal(auditReminder({ checks: [{ id: "a", title: "t", severity: "bad", count: 0, detail: "d" }] }), null);
 });
+
+// ---- 第 8 项：冷锚点（design.md 缺口 ④）----
+// 判据只看两件事：有没有被召回记录、锚点够不够老。冷不代表错，所以最高只报 warn。
+
+test("冷锚点：超过 7 天没被召回过的老锚点要点名", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "anchors", "general.jsonl"), [
+    { id: "A-001", title: "半年前写的，从没被想起", domain: "general", links: ["A-001"], falsify: "x", createdAt: "2026-05-01T00:00:00.000Z" },
+  ]);
+  const check = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }).checks.find((c) => c.id === "anchor-cold");
+  assert.equal(check.count, 1, check.detail);
+  assert.equal(check.severity, "warn");
+  assert.ok(check.items.some((x) => x.id === "A-001"));
+});
+
+test("冷锚点：窗口内有召回记录就不算冷（哪怕它很老）", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "anchors", "general.jsonl"), [
+    { id: "A-001", title: "很老但刚被想起", domain: "general", links: ["A-001"], falsify: "x", createdAt: "2026-05-01T00:00:00.000Z" },
+  ]);
+  writeJsonl(path.join(dir, "recall-hits.jsonl"), [
+    { ts: "2026-11-28T00:00:00.000Z", ids: ["A-001"], query: "侧边栏" },
+  ]);
+  const check = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }).checks.find((c) => c.id === "anchor-cold");
+  assert.equal(check.count, 0, check.detail);
+  assert.equal(check.severity, "ok");
+});
+
+test("冷锚点：召回记录超出窗口不算数，刚写的新锚点给 7 天宽限期", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "anchors", "general.jsonl"), [
+    { id: "A-001", title: "老锚点，记录已过期", domain: "general", links: ["A-001"], falsify: "x", createdAt: "2026-05-01T00:00:00.000Z" },
+    { id: "A-002", title: "昨天刚写的", domain: "general", links: ["A-001"], falsify: "y", createdAt: "2026-11-28T00:00:00.000Z" },
+  ]);
+  writeJsonl(path.join(dir, "recall-hits.jsonl"), [
+    { ts: "2026-06-01T00:00:00.000Z", ids: ["A-001"], query: "太早了" },
+  ]);
+  const check = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") }).checks.find((c) => c.id === "anchor-cold");
+  assert.equal(check.count, 1, check.detail);
+  assert.ok(check.items.some((x) => x.id === "A-001"), "过期的召回记录不该把 A-001 洗白");
+  assert.ok(!check.items.some((x) => x.id === "A-002"), "新锚点有 7 天宽限期");
+});

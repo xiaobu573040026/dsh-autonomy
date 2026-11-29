@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.9] — 2026-11-29
+
+- 自检第 8 项：冷锚点巡检 —— autonomy_recall 落盘 recall-hits.jsonl，超过 7 天没被想起的锚点会被点名（冷不代表错，最高 warn）；对应 design.md 缺口 ④「没有反馈能发现这条锚点永远没被想起」
+
 ## [0.2.8] — 2026-11-29
 
 - 跨会话噪声修复：renderPinned 按 sessionId 过滤（6 条新测试）+ writeShard 收字符串会按字符拆开整段知识（改走 toItems 归一）+ design.md 缺口清单对齐实际：bi-temporal 已在 v0.2.4 实现，不再自称未实现
