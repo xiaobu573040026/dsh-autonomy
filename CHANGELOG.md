@@ -7,6 +7,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-11-29
+
+### 修掉一个会撒谎一百倍的数字
+
+- **结论保真度口径错了**：上游 `kpi.fidelity` 是 0–1 的比率（`lib/core/economics.js` 的 `covered / total`），面板却直接 `toFixed(1) + "%"` —— `0.209` 被显示成 **0.2%**，真值是 **20.9%**。数字错比没有数字更糟：它会让用户以为「覆盖几乎为零」。已改为 ×100，并加静态契约测试，防止再写回去。
+- 测试里旧口径的 fixture（`fidelity: 50`）同步改成 `0.5`，免得后来者照抄。
+- 文档与元数据：README 验证清单与 `package.json` 对齐（十六步 / 客户端 19 个用例 / 补 `test/state-cache.test.mjs` 行）；`files` 白名单补上 `CHANGELOG.md` 与 `LICENSE`。
+
+
 ## [0.2.0] — 2026-11-29
 
 - 首屏不再把「还没读到」画成「不知道」：统计值先显示 `…` 并给一行「正在读取插件状态…」，数据到达后自动换成数字；徽标与折叠区在数据到达前不渲染（空壳会让人以为插件真的没数据）

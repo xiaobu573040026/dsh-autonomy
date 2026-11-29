@@ -163,7 +163,7 @@ cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
 npm run verify                      # 全部十六步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，277 条断言
 node --test test/cli.test.mjs       # CLI，15 个用例
-node --test test/client.test.mjs    # 客户端面板载荷，18 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约）
+node --test test/client.test.mjs    # 客户端面板载荷，19 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约）
 node --test test/store.test.mjs      # 状态目录解析，6 个用例（对象形式的 stateDir 必须抛错，不许变成 [object Object]）
 node --test test/state-cache.test.mjs # 状态快照缓存，2 个用例（TTL 内复用同一份快照；聚合抛错仍返回对象）
 node test/smoke-installed.mjs       # 用真 profile 的模块解析冒烟，25 条断言 + 1 条 INFO

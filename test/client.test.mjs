@@ -303,7 +303,7 @@ test("成功响应把 ready 派发给状态；失败响应派发 failed 并且�
       config: { gateEnabled: true },
       pending: [{ id: "H-001", tool: "pwsh", outcome: "error", hypothesis: "待证伪" }],
       anchorCount: 2,
-      kpi: { fidelity: 50 },
+      kpi: { fidelity: 0.5 },
       unresolvedL2: [{ callId: "c1" }],
       registration: { total: 8, ok: ["a", "b"], failed: [] },
       gateCount: 7,
@@ -450,4 +450,15 @@ test("首屏还在读的时候，统计值显示 … 而不是 —（不知道�
   } finally {
     restore.restore();
   }
+});
+
+test("保真度是 0–1 的比率，面板必须换算成百分比（0.209 → 20.9%，不是 0.2%）", () => {
+  const src = fs.readFileSync(CLIENT_FILE, "utf8");
+  const m = src.match(/function percent\(value\) \{([\s\S]{0,260}?)\n {10}\}/);
+  assert.ok(m, "找不到 percent() 的实现");
+  assert.ok(/value \* 100/.test(m[1]), `percent() 必须把 0–1 的比率乘 100，实际实现：${m[1]}`);
+
+  // 上游口径的证据：economics.js 里 fidelity = covered / total（0–1），不是百分数
+  const eco = fs.readFileSync(new URL("../lib/core/economics.js", import.meta.url), "utf8");
+  assert.match(eco, /fidelity:\s*total \? Number\(\(covered \/ total\)/, "上游 fidelity 必须是 covered/total 的比率");
 });
