@@ -406,7 +406,7 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 > 踩到的坑：组件 `useEffect` 里 `setInterval` 轮询，桩 `useEffect` 直接执行 `fn()` 而没人调 cleanup → `node --test` 挂死 120 秒（转到后台任务才看见）。修法是在执行 `fn` 的这段时间里把 `setInterval`/`clearInterval` 换成空壳，`fn` 返回后再换回来。
 
 **失效模式**：
-- 客户端契约来自两个已安装插件的源码（`dsh-ops` 详情卡 + `dsh-free-search` 侧栏两槽），仍**未经真机渲染验证**。如果宿主升级后改了 `props` 形状或槽位名，桩测试仍会通过（它测的是我自己的逻辑），真机渲染会失败 —— 只能靠重启后看界面。这是本模块最实在的风险，写在 §7。
+- 客户端契约来自两个已安装插件的源码（`dsh-ops` 详情卡 + `dsh-free-search` 侧栏两槽）。**已真机验证**：2026-11-29 13:41 重启后在左侧栏看到「智囊」小灯泡，点开渲染完整页（页头徽章 + 六张卡 + 五个折叠分区 + 页脚），5 秒轮询的数字实时跳动（A-091/A-093）。仍未验证的是「宿主升级后契约是否还成立」—— 那部分桩测试测不出来（它测的是我自己的逻辑），只能升级后看界面。
 - `dsh.client.inject` 列表是照抄 dsh-ops 的五个基础包，我没有独立验证每个包在这个 profile 里都存在。
 - 面板只读。所有写操作仍然必须经过工具或 CLI —— 按钮一旦点错就能改掉闸门状态，而这个插件的历史上已经有一次"它自己把工作区锁死"的事故。
 
@@ -457,7 +457,7 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 | 即使上下文被压，关键约束仍在 | ✅（等价效果，非接管） | 每轮开头从磁盘重注入 `form:"pinned"`，不依赖对话历史。这是**补偿**不是**接管**：补偿是删了再补，接管是不许删 |
 | 修改系统提示（静态） | ✅ | `systemPrompt.section`，order 10260 |
 | 额外 UI：HTTP API | ✅ | `webServer` 路由 `/dsh-autonomy/api/state`（JSON）与 `/dsh-autonomy/api/panel`（HTML）。裸 curl 会 401（鉴权前置在路由匹配之前），**不能作为"存不存在"的证据**（A-DSH33） |
-| 额外 UI：内嵌进客户端界面 | ✅（契约取自 dsh-ops 实证，真机渲染待重启确认） | 客户端 bundle：`lib/client.js` 用 `window.__ModuleLoader__.load` 载荷 + `ctx.slots.inject("plugins.detail.section")`，在插件详情页挂一张只读状态卡，`order: 60`。组件必须按 `subject.pkg.name` 守卫（A-DSH66） |
+| 额外 UI：内嵌进客户端界面 | ✅（契约取自 dsh-ops + dsh-free-search 实证，2026-11-29 真机渲染确认） | 客户端 bundle：`lib/client.js` 用 `window.__ModuleLoader__.load` 载荷 + `ctx.slots.inject`，三槽注册：`sidebar.panellist`（小图标，`label` 必须是函数）、`main`（`key` 为包名，完整页）、`plugins.detail.section`（`order: 60` 详情卡）。详情卡组件必须按 `subject.pkg.name` 守卫（A-DSH66） |
 
 **压缩阈值的真实机制**（来自 `billion-context/docs/configuration.md`，本机版本 0.1.216）：
 

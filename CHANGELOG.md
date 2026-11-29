@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.2] — 2026-11-29
+
+- 界面重设计（卡片层次/六卡 flex 布局/语义色竖条/工具名成列）+ 修复完整页无法上下滚动：给 CSS.page 的 head/grid/details/foot 钉 flexShrink:0（内容一超高就被压扁，分区只剩标题、页面永远不需要滚动）+ 三条静态契约（滚动三件套 / 子项不收缩 / 令牌表外不许写死 rgb 颜色）
+
 ## [0.2.1] — 2026-11-29
 
 ### 修掉一个会撒谎一百倍的数字

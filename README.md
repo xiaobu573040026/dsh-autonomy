@@ -154,7 +154,22 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 令牌名不是猜的，有两条实证：宿主自己的 `assets/index-*.css` 里就在用它们（`background:var(--dsw-alias-bg-layer-1)`、`color:var(--dsw-alias-label-primary)` 等 110 个 `--dsw-*`；同文件还用 `light-dark()` 做深/浅切换），第三方插件 `dsh-better-sidebar` 也引用同一批。
 
-两条静态契约把它钉住（`test/client.test.mjs`）：令牌表之外不允许出现任何写死的 6 位 hex；`T` 的每一项都必须以 `var(--dsw-` 开头。独立控制台（`lib/panel.js`）同理：深色仍是默认，另加 `@media (prefers-color-scheme:light)` 覆盖，状态色与代码块底色全部提成变量（`test/panel-theme.test.mjs`）。
+三条静态契约把它钉住（`test/client.test.mjs`）：令牌表之外不允许出现任何写死的 6 位 hex；令牌表之外也不允许写死 `rgb()`/`rgba()`（hex 挡住了、`rgba()` 能溜过去——审查时就抓到卡片阴影写死深墨值，浅色主题看不出问题、深色主题下卡片糊成一片）；`T` 的每一项都必须以 `var(--dsw-` 开头。独立控制台（`lib/panel.js`）同理：深色仍是默认，另加 `@media (prefers-color-scheme:light)` 覆盖，状态色与代码块底色全部提成变量（`test/panel-theme.test.mjs`）。
+
+### 界面重设计（2026-11-29）
+
+重来一遍不是因为旧版难看，而是旧版**没有体积**：卡片只有 1px 边框、没有底色，六张卡在浅色主题下糊成一片网格，眼睛找不到分组边界。这一版改的是层次，不是贴图。
+
+- **卡片 = 底色 + 边框 + 极轻投影**三件套（`bg-layer-2` + `border-l1` + `color-mix` 阴影）。只留边框，浅色下就是一片网格线。
+- **六张指标卡用 `flex-wrap` 而不是 6 列 grid**：固定列数在窄侧栏下会剩一张孤卡吊在下一行，`flex: 1 1 150px` 会自己找平衡。
+- **数字用 mono + `tabular-nums` + 26px**：5 秒轮询会让数字跳动，等宽数列才是稳的；比例数字（保真度）自带 `%`，不另外拼单位。
+- **折叠用原生 `<details>`，左侧配 3px 语义色竖条**：不给按钮是纪律（一次误点能改掉闸门状态），竖条只用来区分「有事」和「没事」——绿=正常、橙=待补、灰=中性。
+- **工具名 pill 固定 `minWidth: 138`**：让「调用次数/成功率/判定」三列对齐，一眼能纵向扫下来。
+- **强调色不自己造**：宿主没有 info/accent 主色令牌，自造一个蓝就得再配一个深色主题专用的亮蓝，两套值迟早有一处对不上（A-086）。改走中性强调 + 语义色只在真有问题时出现 —— 颜色带信息，比颜色好看更重要。
+
+**滚动与「分区只剩标题」是同一个病**：`CSS.page` 是 `display: flex; flex-direction: column`，子项默认 `flex-shrink: 1`。内容一超高，每个分区就被压扁，`<details>` 的 `overflow: hidden` 再把里面的列表裁掉 —— 界面上只剩五个标题，看着像「没有数据」，而且**永远不需要滚动**。只补 `overflowY: auto` 是治不好的，必须给 `head`/`grid`/`details`/`foot` 四个直接子项钉 `flexShrink: 0`。两条都钉了测试。
+
+视觉迭代用 Edge headless 截图（`--headless=new --screenshot` + `python -m http.server`），5 轮定稿，深浅两套主题各验一遍，比等宿主重启快得多。
 
 ## 验证
 
@@ -162,8 +177,8 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
 npm run verify                      # 全部十六步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，277 条断言
-node --test test/cli.test.mjs       # CLI，15 个用例
-node --test test/client.test.mjs    # 客户端面板载荷，19 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约）
+node --test test/cli.test.mjs       # CLI，17 个用例
+node --test test/client.test.mjs    # 客户端面板载荷，22 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
 node --test test/store.test.mjs      # 状态目录解析，6 个用例（对象形式的 stateDir 必须抛错，不许变成 [object Object]）
 node --test test/state-cache.test.mjs # 状态快照缓存，2 个用例（TTL 内复用同一份快照；聚合抛错仍返回对象）
 node test/smoke-installed.mjs       # 用真 profile 的模块解析冒烟，25 条断言 + 1 条 INFO

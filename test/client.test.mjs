@@ -403,6 +403,19 @@ test("面板颜色跟随宿主主题：hex 只允许出现在令牌表 T 的 fal
   assert.ok(/#[0-9a-fA-F]{6}/.test(block), "令牌表里应当保留浅色主题也能看清的 fallback 值");
 });
 
+// hex 挡住了，rgba() 还能溜过去：审查时发现卡片阴影写死 rgba(16,24,40,.05)，
+// 浅色主题只是"淡淡的墨影"看不出问题，到深色主题就是黑底上抹黑 —— 卡片彻底平掉、
+// 和背景糊成一片。同一个病，两种写法都得挡。
+test("令牌表之外也不许写死 rgb()/rgba()：深色主题下阴影会糊成一片", () => {
+  const src = fs.readFileSync(CLIENT_FILE, "utf8");
+  const start = src.indexOf("const T = {");
+  assert.ok(start > 0, "必须存在设计令牌表 T");
+  const end = src.indexOf("};", start);
+  const outside = src.slice(0, start) + src.slice(end);
+  const stray = [...outside.matchAll(/\brgba?\([^)]*\)/g)].map((m) => m[0]);
+  assert.deepEqual(stray, [], `令牌表之外不允许写死 rgb/rgba 颜色，发现：${stray.join(" , ")}`);
+});
+
 test("令牌表每一项都取宿主 --dsw-* 变量（而不是自己定义一套皮肤）", () => {
   const src = fs.readFileSync(CLIENT_FILE, "utf8");
   const start = src.indexOf("const T = {");
@@ -431,6 +444,39 @@ test("切回标签页时立刻拉一次（visibilitychange），不等下一个 
   assert.ok(/removeEventListener\(s*"visibilitychange"/.test(src), "注册了却没在清理时移除，会泄漏监听器");
 });
 
+
+test("完整页必须能上下滚动：CSS.page 要带 height/minHeight/overflowY（真机 12:16 下半截被切）", () => {
+  const src = fs.readFileSync(CLIENT_FILE, "utf8");
+  const start = src.indexOf("page: {");
+  assert.ok(start >= 0, "找不到 CSS.page 定义");
+  const end = src.indexOf("\n            },", start);
+  const block = src.slice(start, end);
+  assert.ok(/height:\s*"100%"/.test(block), `CSS.page 缺 height:100%（外层高度限死，撑不开）：${block}`);
+  assert.ok(/minHeight:\s*0/.test(block), `CSS.page 缺 minHeight:0（flex 子节点默认不收缩）：${block}`);
+  assert.ok(/overflowY:\s*"auto"/.test(block), `CSS.page 缺 overflowY:auto（滚轮无处可滚）：${block}`);
+  assert.ok(/boxSizing:\s*"border-box"/.test(block), `CSS.page 缺 boxSizing:border-box（padding 会撑破 100% 高度）：${block}`);
+});
+
+
+test("完整页的 flex 子项必须 flexShrink:0（否则内容一超高就被压扁，列表看着是空的）", () => {
+  // 真机事故（2026-11-29 13:35）：CSS.page 是 flex column，子项默认 flex-shrink:1。
+  // 数据一多、内容超过容器高度，每个分区都被压缩，details 的 overflow:hidden 把列表
+  // 裁掉 —— 界面上只剩五条标题，看着像「没有数据」，而且永远不需要滚动。
+  // 这跟「不能上下滚动」是同一个根因的两种表现。
+  const src = fs.readFileSync(CLIENT_FILE, "utf8");
+  const blocks = { head: "页头", grid: "指标卡行", details: "分区", foot: "页脚" };
+  for (const [key, label] of Object.entries(blocks)) {
+    const start = src.indexOf(`            ${key}: {`);
+    assert.ok(start > 0, `找不到 CSS.${key}（${label}）`);
+    const end = src.indexOf("\n            },", start);
+    const block = src.slice(start, end);
+    assert.match(
+      block,
+      /flexShrink:\s*0/,
+      `CSS.${key}（${label}）缺 flexShrink:0：page 是 flex column，内容超高时它会被压扁`,
+    );
+  }
+});
 
 test("首屏还在读的时候，统计值显示 … 而不是 —（不知道）", () => {
   const { exports } = loadExports();
