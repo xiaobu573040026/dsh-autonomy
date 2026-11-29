@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.6] — 2026-11-29
+
+- 只读判定认 ops_ 前缀：ops_grep/ops_glob/ops_inspect_local_file 不再被当成推进型工具（ops_bash 仍算推进型）；新增 gate-observational 5 条测试
+
 ## [0.3.5] — 2026-11-29
 
 - 冲突检测补机械层：factConflicts 抓「同概念、不同说法」（同标题 fact 差异大 → high；同触发词 ≥2 且 fact 差异大 → medium），独立于 associationScore 存在，因为它把 fact 相似度当正向加权、结构性地漏掉真矛盾；CLI anchors contradictions
