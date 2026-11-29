@@ -492,6 +492,13 @@ CLI：`node bin/autonomy.mjs pack export <file.json>` / `pack import <file.json>
 一整段知识被静默拆成单字。`addNote` 传的是数组所以平时不暴露，但 `writeShard` 是导出 API。
 现在入口先归一成条目数组（`toItems`），并配了回归测试。
 
+### 发布包构成（2026-11-30 实测）
+
+Release 附件 `dsh-autonomy-v0.3.15.zip`：74 个文件 = `test/` 40 + `lib/` 19 + `bin/` 4 + `docs/` 3 + `scripts/` 1 + 配置 7。
+`test/` 占一半是**故意的**：包内要能跑 `npm run verify`（29 步 623 条断言），否则用户拿到的是"只能读、不能自证"的代码。
+`package.json` 的 `files` 白名单不含 `test` —— 那是 `npm publish` 的规则（安装场景不需要测试），与 Release zip 的用途不同，两套规则不冲突，
+但**必须在文档里写明**，否则下一个人"顺手对齐"就会把自验能力删掉。
+
 ## 3. 能力边界（诚实清单）
 
 措辞纪律（AGENTS.md 第十四原则）：下表区分三种陈述 —— **已证明不可能**（有穷举证据）/ **暂未找到方法**（有尝试记录）/ **未尝试**。不要把第二种写成第一种。

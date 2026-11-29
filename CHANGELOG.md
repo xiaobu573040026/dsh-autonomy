@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.16] — 2026-11-29
+
+- 文档补「发布包为什么带 test/」：包内要能跑 npm run verify（29 步 623 断言），files 白名单是 npm publish 的规则，两者用途不同；实测 v0.3.15 包 = 74 文件（test 40 / lib 19 / bin 4 / docs 3 / scripts 1 / 配置 7）
+
 ## [0.3.15] — 2026-11-29
 
 - 覆盖守卫第 5 条：文档标题不许写死模块数（标题写「八个模块」时实际已 13 节：2.1–2.10 + 交接报告 + 可移植包 + 覆盖守卫）；断言 623 条

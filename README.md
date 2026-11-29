@@ -124,6 +124,10 @@ node bin/autonomy.mjs report [--out f.md]     # 交接报告七节，纯读现�
 node bin/autonomy.mjs pack export f.json      # 可移植包：只收结论（锚点/知识库/教训），不收流水账
 node bin/autonomy.mjs pack import f.json      # 导入（默认干跑；--apply 才写，本地优先、只追加不覆盖）
 node bin/autonomy.mjs uptime                  # 运行跨度：事件跨度 / 注册快照 / 工具齐全度四档判定
+
+> **发布包为什么带 `test/`**：Release 里的 zip 含 40 个测试文件（占条目一半），不是漏了排除 ——
+> 包内要能跑 `npm run verify`。只带 `lib/` 的包用户拿到手只能读、无法自证，出了问题只能回来信我。
+> `package.json` 的 `files` 白名单（不含 `test`）是给 `npm publish` 用的，两者不同：安装场景不需要测试，离线自验需要。
 # 通用选项：--state <目录>    --json    --out <文件>
 ```
 
