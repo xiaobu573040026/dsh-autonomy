@@ -105,7 +105,15 @@ const token = skipPush ? "" : resolveToken();
 // ── 1. 校验 ────────────────────────────────────────────────────────────────
 log("跑 npm run verify（13 步）");
 try {
-  const out = run("npm", ["run", "verify"]);
+  // Windows 下没有 npm 可执行文件，只有 npm.cmd，且必须 shell:true（A-DSH 发布脚本通病）。
+  const isWin = process.platform === "win32";
+  const npmCmd = isWin ? "npm.cmd" : "npm";
+  const out = execFileSync(npmCmd, ["run", "verify"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    shell: isWin,
+  });
   console.log(out.split(/\r?\n/).filter(Boolean).slice(-6).join("\n"));
 } catch (e) {
   console.log(String(e.stdout || "").split(/\r?\n/).filter(Boolean).slice(-12).join("\n"));
@@ -204,11 +212,16 @@ if (!skipPush) {
   if (!m || !token) throw new Error("缺 token 或仓库地址，无法推送");
   const [, owner, repo] = m;
   const authUrl = `https://${encodeURIComponent(owner)}:${token}@github.com/${owner}/${repo}.git`;
-  const pushArgs = ["-c", "http.version=HTTP/1.1", "-c", "http.postBuffer=524288000", "-c", "http.sslBackend=schannel", "push", authUrl, `HEAD:main`, tag];
+  const pushBase = [
+    "-c", "http.version=HTTP/1.1",
+    "-c", "http.postBuffer=524288000",
+    "-c", "http.sslBackend=schannel",
+    "push",
+  ];
   let pushed = false;
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     try {
-      run("git", [...pushArgs.slice(0, 5), authUrl, ...pushArgs.slice(6)], { stdio: ["ignore", "pipe", "pipe"] });
+      run("git", [...pushBase, authUrl, `HEAD:main`, tag], { stdio: ["ignore", "pipe", "pipe"] });
       pushed = true;
       break;
     } catch (e) {
