@@ -194,12 +194,18 @@ export async function run() {
       // 删掉 registration.json 之后，面板必须说「不知道」而不是「0 个工具成功」。
       // 把「不知道」渲染成 0，就是本插件存在的理由（事故 3：工具链假象当事实）。
       fs.rmSync(path.join(dir, "registration.json"), { force: true });
+      // 面板默认复用 2 秒内的快照（轮询场景下这是对的）；这里要验证「删了文件立刻改口」，
+      // 所以把复用关掉，等价于「下一个刷新周期」。
+      const savedTtl = process.env.DSH_AUTONOMY_STATE_TTL_MS;
+      process.env.DSH_AUTONOMY_STATE_TTL_MS = "0";
       let captured2 = null;
       await route.handler({}, {
         writeHead() {},
         end(payload) { captured2 = JSON.parse(payload); },
       });
       check("没有 registration.json 时面板给 null（不是 {} 也不是 0）", captured2?.registration === null, String(captured2?.registration));
+      if (savedTtl === undefined) delete process.env.DSH_AUTONOMY_STATE_TTL_MS;
+      else process.env.DSH_AUTONOMY_STATE_TTL_MS = savedTtl;
       check("面板目标里有刚写的那条", JSON.stringify(captured?.objectives ?? []).includes("面板要能读到目标"));
       check("面板 stateRoot 指向测试目录", String(captured?.stateRoot ?? "") === dir, String(captured?.stateRoot ?? ""));
       check("面板含 anchorCount / gateCount", captured !== null && Object.hasOwn(captured, "anchorCount") && Object.hasOwn(captured, "gateCount"));

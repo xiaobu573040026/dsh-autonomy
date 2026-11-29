@@ -7,6 +7,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-11-29
+
+- 首屏不再把「还没读到」画成「不知道」：统计值先显示 `…` 并给一行「正在读取插件状态…」，数据到达后自动换成数字；徽标与折叠区在数据到达前不渲染（空壳会让人以为插件真的没数据）
+- 状态快照缓存：`/dsh-autonomy/api/state` 改为后台自适应刷新（间隔 = 上次聚合耗时 × 2，最短 2 秒），面板每 5 秒轮询不再各自触发一次全量聚合；`DSH_AUTONOMY_STATE_TTL_MS=0` 可关掉复用（测试与排障用）
+- 新增 `test/state-cache.test.mjs`；`npm run verify` 扩到 16 步
+
 ## [0.1.2] — 2026-11-29
 
 - 稳定性修复：列表 key 去 Math.random（防刷新丢焦点）、切回标签页 visibilitychange 立即拉数据

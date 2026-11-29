@@ -430,3 +430,24 @@ test("切回标签页时立刻拉一次（visibilitychange），不等下一个 
   assert.ok(/visibilitychange/.test(src), "effect 里没有注册 visibilitychange：用户切回来会先看到最多 5 秒的旧数字");
   assert.ok(/removeEventListener\(s*"visibilitychange"/.test(src), "注册了却没在清理时移除，会泄漏监听器");
 });
+
+
+test("首屏还在读的时候，统计值显示 … 而不是 —（不知道）", () => {
+  const { exports } = loadExports();
+  const { ctx, registrations } = makeCtx();
+  exports.apply(ctx);
+  const Page = componentFor(registrations, "main");
+
+  // 让请求永远挂着：这样页面上呈现的就是「首屏那一帧」，不掺任何后续数据。
+  const restore = installFetch(() => new Promise(() => {}));
+  try {
+    const node = Page({ t: (k) => k });
+    const flat = JSON.stringify(node, (k, v) => (typeof v === "function" ? "[fn]" : v));
+    assert.ok(flat.includes("正在读取插件状态"), "首屏要给一行「正在读取…」的提示，不能装作一切正常");
+    assert.ok(flat.includes('"v":"…"'), "统计值位应当是 …（还没问出来）");
+    const dashes = (flat.match(/"—"/g) || []).length;
+    assert.equal(dashes, 0, `首屏不该出现 —（那是「问过了但没有」），实际出现 ${dashes} 处`);
+  } finally {
+    restore.restore();
+  }
+});
