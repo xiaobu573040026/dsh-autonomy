@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.13] — 2026-11-29
+
+- 覆盖守卫：test/ 下每个测试文件必须在 verify 链里（事故：install/legacy-migration/triage 三个文件共 29 条断言写好却从未被 verify 跑过）+ 非 .test.mjs 场景脚本也必须挂上 + 链里不许重复步骤；verify 25→29 步、断言 621 条
+
 ## [0.3.12] — 2026-11-29
 
 - 缺口清单收尾：①上下文压缩接管——可读范围内未找到宿主钩子（入口未确认，已写明查过什么）；④触发词质量补第十项 recall-noise（抓太吵，与冷锚点互补）；⑦F10 判据改为期望 11 个工具 + sessionId 缺口的诚实说明；⑨abandoned 复核通道 + 真实库 22 条改判记录

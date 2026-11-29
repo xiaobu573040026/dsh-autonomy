@@ -185,6 +185,7 @@ node --test test/client.test.mjs    # 客户端面板载荷，22 个用例（桩
 node --test test/selfaudit.test.mjs  # 自检十项口径，21 个用例（可疑干净不算欠账 / 冷锚点只报 warn / 召回噪声只看命中与入边 / 纯读不改文件 / 只有 bad 才注入）
 node --test test/report.test.mjs     # 交接报告七节齐全 + 纯读不改文件 + 空库不编造「最久一条」+ 与 pending 同口径，6 个用例
 node --test test/uptime.test.mjs      # 运行跨度：空库=empty / 不足 1 小时=short / 注册缺工具=unverified，5 个用例
+node --test test/verify-coverage.test.mjs  # 覆盖守卫：test/ 下每个测试文件都必须在 verify 链里，且链里没有重复步骤，3 个用例
 node --test test/gate-observational.test.mjs # 只读判定与自适应降噪，9 个用例（ops_grep 放行 / ops_bash 仍拦 / 未知工具默认放 / isExempt 归一化 / 无假设不拦 / 首次重跑仍拦 / 拦过 2 次降 level / 换命令不受影响 / noiseAfter 可调）
 node --test test/contradictions.test.mjs # 同概念不同说法的机械判据，6 个用例（同标题 fact 差异大 / 同标题 fact 一样不报 / 共享 2 词才报 / 已撤不参与 / conflicts 落盘 / 相似度边界）
 node --test test/anchor-time.test.mjs # 锚点侧 bi-temporal 与入边索引，8 个用例（validFrom / 左闭右开 / 时刻回放 / supersede 不删行 / 老记录兜底 / 入边查询 / dependents 不落盘 / 失效不等于消失）
