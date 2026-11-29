@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const { gateDecision, recordFailure, isExempt } = await import("../lib/core/gate.js");
+const { auditGate, gateDecision, recordFailure, isExempt } = await import("../lib/core/gate.js");
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), "gate-ops-"));
 // 形状要可预测：invocationKey 用的是整份 arguments，多塞一个字段就变成另一次调用。
@@ -66,4 +66,52 @@ test("isExempt 也认归一化名：ops_read_image / ops_grep 算豁免", () => 
 test("没有未决假设时一切放行（闸门不该凭空制造拦截）", () => {
   const root = dir();
   assert.equal(gateDecision(root, exec("ops_bash", "npm run verify"), { enabled: true }).kind, "allow");
+});
+
+// --- 自适应降噪（缺口⑥ 的后半条）---
+// 同一形状拦过 N 次还是没新证据时，继续拦只是把工具链变成哑巴：
+// 降成 level 放行一次，但在 reason 里写明拦过几次，让人看得见这件事发生过。
+function seedCancel(root, command, times = 2) {
+  for (let i = 0; i < times; i += 1) {
+    auditGate(root, {
+      kind: "cancel",
+      level: "L2",
+      reasons: ["unresolved-hypothesis"],
+      tool: "ops_bash",
+      callId: `seed${i}`,
+      command,
+    });
+  }
+}
+
+test("首次同形状重跑仍要拦（还没到降噪阈值）", () => {
+  const root = dir();
+  hardState(root);
+  const d = gateDecision(root, exec("ops_bash", "npm run verify"), { enabled: true });
+  assert.equal(d.kind, "cancel");
+});
+
+test("同一命令被拦过 2 次后放行一次并写明次数（kind=level，不是静默 allow）", () => {
+  const root = dir();
+  hardState(root);
+  seedCancel(root, "npm run verify", 2);
+  const d = gateDecision(root, exec("ops_bash", "npm run verify"), { enabled: true });
+  assert.equal(d.kind, "level", "降噪不是消失：要说得出拦过几次");
+  assert.match(d.reason, /拦过 2 次/);
+});
+
+test("降噪只针对同一条命令：换一条仍按正常逻辑放行，不受计数影响", () => {
+  const root = dir();
+  hardState(root);
+  seedCancel(root, "npm run verify", 5);
+  const d = gateDecision(root, exec("ops_bash", "node --check lib/index.js"), { enabled: true });
+  assert.equal(d.kind, "allow");
+});
+
+test("noiseAfter 可调：设成 99 时拦过 2 次也还是拦", () => {
+  const root = dir();
+  hardState(root);
+  seedCancel(root, "npm run verify", 2);
+  const d = gateDecision(root, exec("ops_bash", "npm run verify"), { enabled: true, noiseAfter: 99 });
+  assert.equal(d.kind, "cancel");
 });

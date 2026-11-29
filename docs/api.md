@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-29T17:37:11.176Z｜文件 16 个｜导出 112 个
+生成时间：2026-11-29T17:40:49.713Z｜文件 16 个｜导出 112 个
 
 ## 速查表（按文件）
 
@@ -58,7 +58,7 @@
 | `lib/core/gate.js` | `auditGate` | `stateRoot, entry` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/gate.js` | `compactPending` | `stateRoot, { keepClosed = 200 } = {}` | null \| 数组 \| 对象 | 是 |
 | `lib/core/gate.js` | `fingerprint` | `execution, outcome, signals, text` | 变量 digest |  |
-| `lib/core/gate.js` | `gateDecision` | `stateRoot, execution, options = {}` | { kind } \| 调用 cancelDecision(open, `${blockedList(open(…) |  |
+| `lib/core/gate.js` | `gateDecision` | `stateRoot, execution, options = {}` | { kind } \| 调用 cancelDecision(open, `${blockedList(open(…) \| 对象字面量 |  |
 | `lib/core/gate.js` | `isExempt` | `toolName` | boolean \| 变量 EXEMPT_READONLY |  |
 | `lib/core/gate.js` | `loadPending` | `stateRoot, { includeClosed = false, sessionId } = {}` | 数组（变量名 rows） \| boolean \| 需读源码 \| 变量 row |  |
 | `lib/core/gate.js` | `markEvidence` | `stateRoot, callId, evidenceRef` | null \| 变量 row \| 变量 hit |  |

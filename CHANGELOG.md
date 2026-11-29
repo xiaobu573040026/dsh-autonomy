@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.7] — 2026-11-29
+
+- 自适应降噪：同一形状已拦过 2 次仍无证据时降为 level 放行一次并写明次数（不静默消失，不可逆边界不放宽）
+
 ## [0.3.6] — 2026-11-29
 
 - 只读判定认 ops_ 前缀：ops_grep/ops_glob/ops_inspect_local_file 不再被当成推进型工具（ops_bash 仍算推进型）；新增 gate-observational 5 条测试
