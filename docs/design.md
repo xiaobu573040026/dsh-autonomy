@@ -442,6 +442,34 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 - `compactPending` 依赖 `status !== "open"` —— 如果将来加了新状态（如 `deferred`），会被当已关闭归档。
 - 5 分钟节流意味着密集调用期间 `.state` 仍会短时膨胀（这是刻意的：维护不能抢热路径）。
 
+### 跨会话可移植包（memory pack，2026-11-30）
+
+`.state` 里的结论跟着一台机器的目录走。换机器、开新会话、或者只是想让人看一眼
+"这套插件到底学到了什么"，此前只能人肉复制整个 `.state` —— 而里面同时躺着
+`gates.jsonl` 这种几十万字节的流水账，复制过去一半体积是噪声。
+
+`lib/core/pack.js` 打的是**可移植的结论**，不是状态备份：
+
+| 收 | 不收 |
+| --- | --- |
+| 锚点（结论）、知识库（分域要点）、教训聚合（refuted 假设按 `tool + signal` 归并） | `gates` / `hypotheses` / `events` 流水账；`objectives`（目标绑定本机会话，搬过去没意义） |
+
+合并规则只有一条：**本地优先，只追加，不覆盖**。同 `title` 的锚点已存在就跳过；
+同 `title` 但 `fact` 不同则计入 `conflicts` 报给人看 —— 两台机器对同一件事得出不同结论时，
+正确做法是让人看见冲突，而不是让后导入的赢。
+
+导入时锚点 ID 重新分配（跨机器必撞号），原 ID 留在 `originId`；包内互指的 `links`
+被重映射，指不到本机任何锚点的丢进 `linksDangling`，**不删掉也不假装连上**（假连接比断链更难查）。
+`readPackFile` 只认精确 `schema` 版本，不做"尽量解析"—— 半解析会让你误以为这台机器什么都没有。
+
+CLI：`node bin/autonomy.mjs pack export <file.json>` / `pack import <file.json> [--apply]`（默认干跑）。
+实测：本机 206 条锚点导出成 351 KB，再导回自己 → 新增 0 条、跳过 212 条（幂等成立）。
+
+顺带修掉一个真 bug：`writeShard(stateRoot, domain, { index: "入口在 lib/index.js" })`
+把字符串传进来时，`for (const item of items)` 按**字符**遍历，落盘变成 `- 入` `- 口` `- 在` …
+一整段知识被静默拆成单字。`addNote` 传的是数组所以平时不暴露，但 `writeShard` 是导出 API。
+现在入口先归一成条目数组（`toItems`），并配了回归测试。
+
 ## 3. 能力边界（诚实清单）
 
 措辞纪律（AGENTS.md 第十四原则）：下表区分三种陈述 —— **已证明不可能**（有穷举证据）/ **暂未找到方法**（有尝试记录）/ **未尝试**。不要把第二种写成第一种。
@@ -475,7 +503,7 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 
 `npm run verify` → `node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node test/smoke-installed.mjs`。
 
-八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间 **8 条**、自检口径 **13 条** —— 合计 **515 条断言**；`npm run verify` 共 **18 步**（末尾 `api-report --check` 校验 **100 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-29 23:0x，自检模块 + L2 口径修正 + 第 10 个工具后重跑）。
+八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间 **8 条**、自检口径 **13 条**、可移植包 **10 条** —— 合计 **525 条断言**；`npm run verify` 共 **19 步**（末尾 `api-report --check` 校验 **104 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-30 00:1x，加上跨会话可移植包 pack 后重跑）。
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
 |---|---|---|---|

@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.7] — 2026-11-29
+
+- 跨会话可移植包 memory pack：锚点+知识库+教训聚合成一个可加载的整包，本地优先只追加、冲突只报不改；修 writeShard 传字符串会按字符拆开一整段知识的真 bug
+
 ## [0.2.6] — 2026-11-29
 
 - 自检接进 pre-step 注入：bad 级问题在系统提示里自己出现，warn 级不占注入位

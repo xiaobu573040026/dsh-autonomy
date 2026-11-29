@@ -17,6 +17,7 @@ import { resolveStateDir, dirSize, at, LAYOUT, readJson, readJsonl } from "../li
 import { loadAnchors, consistency, renderAnchorsMarkdown } from "../lib/core/anchors.js";
 import { loadPending, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { renderTriage, triagePending } from "../lib/core/triage.js";
+import { buildPack, mergePack, readPackFile, renderPack, writePackFile } from "../lib/core/pack.js";
 import { renderAudit, selfAudit } from "../lib/core/selfaudit.js";
 import { loadObjectives, loadSteps, renderDriverState } from "../lib/core/driver.js";
 import { renderKpi } from "../lib/core/economics.js";
@@ -51,6 +52,10 @@ const USAGE = `dsh-autonomy 命令行
   triage              分诊未决假设：同工具之后成功过的判 refuted，久不复现的判 stale
   audit               自检：L2 缺证据 / 假设挂太久 / 孤立锚点 / 空知识库 / 闸门抑制率
                       默认干跑只给建议，加 --apply 才真的关（剩下的「要人看」永不自动关）
+  pack export <file.json>
+                      打包：锚点 + 知识库 + 教训聚合（机器可加载的整包，不是状态备份）
+  pack import <file.json> [--apply]
+                      并入本机：干跑只报会新增什么；本地优先，同 title 冲突只报不改
   import <file.md>    把 Markdown 锚点库（如 work/refs/ANCHORS.md）导入锚点网络
                       幂等：已存在的 id 跳过；links 指向不存在的条目会被记进报告
   export <file.md>    把锚点网络导出成同一种 Markdown（可再 import 回来）
@@ -402,6 +407,54 @@ function main() {
       return;
     }
 
+    case "pack": {
+      // 与下面的 import（导 Markdown 锚点）区分：这里是机器可加载的整包。
+      const sub = options.positional[1];
+      const file = options.positional[2];
+      if (!sub || !file) {
+        emit(
+          "用法：\n" +
+            "  node bin/autonomy.mjs pack export <file.json>\n" +
+            "  node bin/autonomy.mjs pack import <file.json> [--apply]\n",
+        );
+        process.exitCode = 1;
+        return;
+      }
+      if (sub === "export") {
+        const pack = buildPack(stateRoot);
+        const written = writePackFile(pack, path.resolve(file));
+        emit(`${renderPack(pack)}\n\n已写入 ${written.path}（${written.bytes} 字节）\n`);
+        return;
+      }
+      if (sub === "import") {
+        const pack = readPackFile(path.resolve(file));
+        const dryRun = !options.apply;
+        const report = mergePack(stateRoot, pack, { dryRun });
+        if (options.json) {
+          emit(`${JSON.stringify(report, null, 2)}\n`);
+          return;
+        }
+        const head = dryRun ? "干跑（没写任何东西）" : "已导入";
+        emit(
+          `${head}：新增锚点 ${report.anchors.added} 条、跳过重复 ${report.anchors.skipped} 条、` +
+            `知识库 +${report.kb.added} 条（${report.kb.domains} 个域）\n`,
+        );
+        if (report.danglingLinks > 0) {
+          emit(`有 ${report.danglingLinks} 条链接在本机找不到锚点，已记进 linksDangling（不删也不假装连上）\n`);
+        }
+        if (report.anchors.conflicts.length > 0) {
+          emit(`\n${report.anchors.conflicts.length} 条与本机结论冲突，本地版本原样保留：\n`);
+          for (const item of report.anchors.conflicts.slice(0, 10)) {
+            emit(`  - ${item.title}（本机 ${item.localId} / 包里 ${item.incomingId}）\n`);
+          }
+        }
+        if (dryRun) emit("\n确认无误加 --apply 再跑一次。\n");
+        return;
+      }
+      emit(`pack 只认 export / import，收到 ${sub}\n`);
+      process.exitCode = 1;
+      return;
+    }
     case "import": {
       // positional[0] 是命令名本身，文件路径在 [1]。
       const file = options.positional[1];

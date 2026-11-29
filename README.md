@@ -182,6 +182,7 @@ node test/scenarios/run-all.mjs     # 八个场景，277 条断言
 node --test test/cli.test.mjs       # CLI，17 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，22 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
 node --test test/selfaudit.test.mjs  # 自检口径，13 个用例（可疑干净不算欠账 / 不可逆算 / 纯读不改文件 / 只有 bad 才注入）
+node --test test/pack.test.mjs       # 可移植包，10 个用例（收全 / ID 重分配 / linksDangling / 幂等 / 冲突不覆盖 / 干跑 / schema 拒绝 / 空段占位符）
 node --test test/store.test.mjs      # 状态目录解析，6 个用例（对象形式的 stateDir 必须抛错，不许变成 [object Object]）
 node --test test/state-cache.test.mjs # 状态快照缓存，2 个用例（TTL 内复用同一份快照；聚合抛错仍返回对象）
 node test/smoke-installed.mjs       # 用真 profile 的模块解析冒烟，25 条断言 + 1 条 INFO
@@ -192,7 +193,7 @@ node --test test/tools-robust.test.mjs   # 10 个工具 × 9 类垃圾参数，7
 node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序对照），8 条
 node test/panel-behavior.test.mjs        # 面板前端真执行，42 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，3 条（浅色覆盖 / 深色默认 / 状态色走变量）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（101 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（104 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
