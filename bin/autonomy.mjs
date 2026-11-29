@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../lib/index.js";
 import { resolveStateDir, dirSize, at, LAYOUT, readJson, readJsonl } from "../lib/core/store.js";
-import { loadAnchors, consistency, linkedFrom, renderAnchorsMarkdown, supersedeAnchor } from "../lib/core/anchors.js";
+import { loadAnchors, consistency, factConflicts, linkedFrom, renderAnchorsMarkdown, supersedeAnchor } from "../lib/core/anchors.js";
 import { loadPending, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { abandonedReview, renderReview, triagePending, renderTriage } from "../lib/core/triage.js";
 import { buildPack, mergePack, readPackFile, renderPack, writePackFile } from "../lib/core/pack.js";
@@ -219,6 +219,17 @@ function main() {
         // 不是 Markdown 文本 —— 直接打印返回值会得到 "[object Object]"。
         const result = renderAnchorsMarkdown(stateRoot);
         emit(fs.readFileSync(result.path, "utf8"));
+        return;
+      }
+      if (options.positional[1] === "contradictions") {
+        const pairs = factConflicts(stateRoot);
+        if (!pairs.length) {
+          emit("没有发现同概念不同说法的锚点（同标题或共享 ≥2 触发词，且 fact 相似度低）");
+          return;
+        }
+        emit([`发现 ${pairs.length} 对「同概念、不同说法」：`,
+          ...pairs.map((p) => `· [${p.severity}] ${p.a} ↔ ${p.b}（相似度 ${p.similarity}，共享 ${p.sharedTriggers.join("/") || "标题"}）`),
+          "处理：该留一条就 autonomy_anchor action=merge 或 anchors supersede；两条都成立就改 title 区分开。"].join("\n"));
         return;
       }
       if (options.positional[1] === "refs") {

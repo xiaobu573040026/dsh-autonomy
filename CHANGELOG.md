@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.5] — 2026-11-29
+
+- 冲突检测补机械层：factConflicts 抓「同概念、不同说法」（同标题 fact 差异大 → high；同触发词 ≥2 且 fact 差异大 → medium），独立于 associationScore 存在，因为它把 fact 相似度当正向加权、结构性地漏掉真矛盾；CLI anchors contradictions
+
 ## [0.3.4] — 2026-11-29
 
 - 锚点入边索引：linkedFrom 现查不落盘（dependents 只在返回值上，写进记录会让「后来又被谁引用」失真）；supersede 回复自动提示会牵连谁；CLI anchors refs / 工具 action=refs

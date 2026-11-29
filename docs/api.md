@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-29T17:18:57.333Z｜文件 16 个｜导出 110 个
+生成时间：2026-11-29T17:28:52.734Z｜文件 16 个｜导出 112 个
 
 ## 速查表（按文件）
 
@@ -18,6 +18,8 @@
 | `lib/core/anchors.js` | `anchorFile` | `stateRoot, domain` | 调用 at(stateRoot, LAYOUT.anchors, `${safe}.j(…) |  |
 | `lib/core/anchors.js` | `associationsFor` | `stateRoot, draft` | { conflicts, complements, candidates, top } |  |
 | `lib/core/anchors.js` | `consistency` | `stateRoot` | 数组 |  |
+| `lib/core/anchors.js` | `factConflicts` | `stateRoot` | 数组 |  |
+| `lib/core/anchors.js` | `factSimilarity` | `a, b` | number \| 变量 shared |  |
 | `lib/core/anchors.js` | `isNegativeClaim` | `...texts` | boolean \| 变量 NEGATIVE_CLAIM |  |
 | `lib/core/anchors.js` | `linkedFrom` | `stateRoot, id` | { id, target, count, anchors, rows } |  |
 | `lib/core/anchors.js` | `loadAnchors` | `stateRoot` | 数组 |  |
