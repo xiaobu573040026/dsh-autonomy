@@ -13,7 +13,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { requiresEvidence, REQUIRES_EVIDENCE } from "../lib/core/gate.js";
-import { renderAudit, selfAudit } from "../lib/core/selfaudit.js";
+import { auditReminder, renderAudit, selfAudit } from "../lib/core/selfaudit.js";
 
 const DAY = 86400000;
 
@@ -146,4 +146,35 @@ test("自检本身是纯读：跑完不改变任何文件", () => {
   selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") });
   assert.equal(fs.readFileSync(path.join(dir, "gates.jsonl"), "utf8"), before, "巡检不该改动被巡检的文件");
   assert.deepEqual(fs.readdirSync(dir).sort(), files, "巡检不该新建文件");
+});
+
+test("提醒：只有 bad 级才说话，warn 级不许抢注入位", () => {
+  assert.equal(
+    auditReminder({ checks: [{ id: "a", title: "该补的账", severity: "warn", count: 3, detail: "d" }] }),
+    null,
+    "warn 不该注入 —— 注入位有限（maxInjectPerStep 默认 1），它会把「下一步该干什么」顶掉",
+  );
+  assert.equal(auditReminder({ checks: [] }), null);
+  assert.equal(auditReminder(null), null, "坏输入不该抛");
+});
+
+test("提醒：bad 级带标题、计数、修法；超过 maxItems 时给出剩余条数", () => {
+  const checks = [
+    { id: "a", title: "不可逆操作缺证据", severity: "bad", count: 2, detail: "2 次 L2 没有 evidenceRef", advice: "跑 autonomy_audit" },
+    { id: "b", title: "孤立锚点", severity: "bad", count: 5, detail: "5 条没连线", advice: "补 links" },
+    { id: "c", title: "空知识库", severity: "bad", count: 1, detail: "dsh 域为空", advice: "写一条" },
+    { id: "d", title: "第四项", severity: "bad", count: 1, detail: "x", advice: "y" },
+    { id: "e", title: "干净项", severity: "ok", count: 0, detail: "" },
+  ];
+  const text = auditReminder({ checks }, { maxItems: 3 });
+  assert.ok(text.includes("3 项必须处理") === false, "bad 共 4 条，标题该说 4");
+  assert.ok(text.includes("【自检：4 项必须处理】"), text);
+  assert.ok(text.includes("不可逆操作缺证据：2 项"));
+  assert.ok(text.includes("修法：跑 autonomy_audit"));
+  assert.ok(text.includes("另有 1 项"), "超出上限要交代还有几条");
+  assert.ok(!text.includes("干净项"), "ok 项不许出现");
+});
+
+test("提醒：count 为 0 的 bad 项不算（severity 与 count 要同时成立）", () => {
+  assert.equal(auditReminder({ checks: [{ id: "a", title: "t", severity: "bad", count: 0, detail: "d" }] }), null);
 });

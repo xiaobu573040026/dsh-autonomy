@@ -475,7 +475,7 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 
 `npm run verify` → `node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node test/smoke-installed.mjs`。
 
-八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间 **8 条**、自检口径 **10 条** —— 合计 **512 条断言**；`npm run verify` 共 **18 步**（末尾 `api-report --check` 校验 **100 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-29 23:0x，自检模块 + L2 口径修正 + 第 10 个工具后重跑）。
+八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **17 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间 **8 条**、自检口径 **13 条** —— 合计 **515 条断言**；`npm run verify` 共 **18 步**（末尾 `api-report --check` 校验 **100 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-29 23:0x，自检模块 + L2 口径修正 + 第 10 个工具后重跑）。
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
 |---|---|---|---|
@@ -516,9 +516,14 @@ chaos engineering 的"主动去找故障"而不是等告警）：
 7. **可分诊积压**：复用 triage，报"有几条其实已经可以关"。
 
 自检**纯读**，一个字节都不改（有测试盯着：跑完 `gates.jsonl` 内容与目录条目都不变）——
-这是它能被无脑定时跑的前提。入口三个：CLI `node bin/autonomy.mjs audit`
+这是它能被无脑定时跑的前提。入口**四个**：CLI `node bin/autonomy.mjs audit`
 （`--json` 出结构化）、工具 `autonomy_audit`、面板头部徽章（`bad > warn > ok` 三档，
-不做"健康度 87%"这类假精确 —— 算的是条目数不是百分比）。
+不做"健康度 87%"这类假精确 —— 算的是条目数不是百分比）、以及 **pre-step 注入**。
+
+注入那条只说 `bad`，不说 `warn`：pre-step 的注入位有限（`maxInjectPerStep` 默认 1），
+前面还有目标、未决假设、L2 欠账在排队，`warn` 级的「该补的账」挤进这个位置就会把
+「下一步该干什么」顶掉 —— 那是把噪声放在信号前面。判据抽成纯函数 `auditReminder()`
+（可测），注入点在 `injectReminders` 的第 6 类，排在最后，抢不过任何人。
 
 | `s7-gate-livelock.mjs` | **插件自己制造的事故**：装进真 profile 后把自己和整个会话锁死（见 §0.1） | 59 | F1 自己拦下的调用**不产生新假设**（`1 → 1`）；F7 `read` 不存在的文件不建假设但留 `probe-miss` 痕迹，写入类报 ENOENT 仍是失败；F8 `read` 读到源码里的 `Unexpected token` 不判可疑，同一段文字从 `pwsh` 出来必须判可疑（负对照的负对照）；**F8b/F8c 查询类 shell**（`Get-Content` / `Select-String` / `Test-Path`）的输出是数据、ENOENT 算探测，带写入重定向的命令仍扫词；**F8d 自报告命令**（`npm run verify` 退出码 0）不判可疑，但普通 `node build/check.mjs` 输出同样文字仍判可疑；F3 `maxOpen=2` 时 open 恰好 2 条、超出记 `suppressed`；F9 A 会话的假设不拦 B 会话、但仍拦 A 自己的不可逆操作、B 的上下文里不出现 A 的假设；**F9 回执与视图**：关闭本会话唯一假设后回执说「本会话已放行」+「另有 1 条来自其他会话」而不是拿全量数字吓唬人；`autonomy_state` 默认只报本会话（标题写明）、点出别处还有几条、给出 `scope=all` 入口，本会话列表里不混入别会话那条，`scope=all` 看得到它且两种视图条数差正好是那 1 条；F4 hard 之后 `acp_status`/`skill`/`skill_catalog`/`toolbox`/`read`/`grep` 全部放行、重复同一工具仍拦、换路径放行；F6/F5 8 个工具全注册失败时闸门自动降级为不拦 + error 级日志 + 注入「闸门已降级」；**有未决假设时 `edit` 放行**（真宿主里正是它被锁死，导致连修复都做不了）；**F8e 跨边界命令**（`wsl.exe ...; adb.exe push ...`）输出里的 `socket(NETLINK_XFRM) -> -1 errno=13 (Permission denied)` 是**被测内核的返回值**，不判可疑，但必须留 `kind=exempt` 的 `cross-boundary` 痕迹（将来看见「明明有可疑字样却没建假设」能查到是这条放过的），`wsl.exe` 只作为参数出现时仍判可疑 —— 真机 H-149/H-152/H-153 三条同族假设就是这条缺陷喂出来的；**F8f 真机工具名**：宿主的工具叫 `ops_inspect_local_file` / `ops_bash`，而豁免表写的是 `read` / `bash`，实测 `.state/gates.jsonl` 里 `ops_inspect_local_file` 32 次、`ops_bash` 68 次、`ops_grep` 6 次 suspicious-clean —— **判据按字面量比名字，等于在真机上一句都没生效**；改成 `TOOL_ALIASES` + `canonicalToolName()` 后两者同判，负对照（`ops_bash` 跑 `node build/check.mjs`）仍判可疑；**F14 `ABORTED_BEFORE_DISPATCH` 不产生假设**（调用根本没派发出去，证明不了能力不存在，而且它会自我喂养）+ 留下 `external-abort` 痕迹 + **对照：真实失败仍然记假设**（豁免只针对外部中断）|
 | `s8-bounded-growth.mjs` | **第三次覆盖审计的产物**：不看「拦得住吗」，看「跑久了会不会烂」 | 32 | `rotateJsonl` 主文件只留最近 keep 行、**归档 + 主文件 = 原始行数（一条都没丢）**、保留的是最近而非最早、未达阈值一动不动；`compactPending` **open 一条都没丢**（静默丢一条 open = 悄悄放行一次）、只留最近 keepClosed 条已关闭、归档后 `loadPending` 仍看得见 open；`recentFailures` 接线（`autonomy_scan tool=pwsh` 输出「## pwsh 最近 1 次失败原文」+ 原始错误）；`COMPRESSION_POLICY` 单一真源（工具输出的政策与常量逐行一致）；`consistency` 接线（两条同域锚点触发词重叠 → 面板报「可能冲突」并点名 `A-001`/`A-002`）；**`verify-host` 不再把 catalog 元信息当工具**（`version`/`builtAt`/`probe`/`entries`/`knownNames` 全部不出现，只留 `entries` 里的真工具）；**四个配置键终于有断言**：`stallAfter=2` 时第 3 次只读就报停滞（原来 `Math.max(10,…)` 把 2 静默抬成 10）、`stallAfter` 默认 20 时 3 次不算停滞、`injectEnabled=false` 一个提醒都不注入但假设照样建、`audit=false` 不写 `gates.jsonl`、`allowFirstAnchorWithoutLinks=false` 时首锚点无 links 也被拒 |
