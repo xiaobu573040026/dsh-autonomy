@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../lib/index.js";
 import { resolveStateDir, dirSize, at, LAYOUT, readJson, readJsonl } from "../lib/core/store.js";
-import { loadAnchors, consistency, renderAnchorsMarkdown } from "../lib/core/anchors.js";
+import { loadAnchors, consistency, renderAnchorsMarkdown, supersedeAnchor } from "../lib/core/anchors.js";
 import { loadPending, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { abandonedReview, renderReview, triagePending, renderTriage } from "../lib/core/triage.js";
 import { buildPack, mergePack, readPackFile, renderPack, writePackFile } from "../lib/core/pack.js";
@@ -219,6 +219,18 @@ function main() {
         // 不是 Markdown 文本 —— 直接打印返回值会得到 "[object Object]"。
         const result = renderAnchorsMarkdown(stateRoot);
         emit(fs.readFileSync(result.path, "utf8"));
+        return;
+      }
+      if (options.positional[1] === "supersede") {
+        // 推翻一条锚点：钉住 validUntil，记录留在库里。理由必填 ——
+        // 「这条不再成立」如果没有理由，三个月后没人知道当初为什么撤它。
+        const id = String(options.positional[2] ?? "").trim();
+        if (!id) throw new Error("用法：autonomy.mjs anchors supersede <A-012> --reason \"为什么不再成立\"");
+        const out = supersedeAnchor(stateRoot, id, {
+          reason: String(options.flags.reason ?? ""),
+          evidence: String(options.flags.evidence ?? ""),
+        });
+        emit(`已推翻 ${out.id}（validUntil=${out.validUntil}）\n理由：${out.supersededReason}`);
         return;
       }
       if (options.positional[1] === "conflicts") {

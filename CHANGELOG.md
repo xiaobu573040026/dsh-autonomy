@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.2] — 2026-11-29
+
+- 锚点侧 bi-temporal：supersede 钉住 validUntil 且不删记录（撤掉一条结论不再等于删掉它）、anchorFactAt 回放「那天这条锚点说的是什么」、recall 默认跳过已失效锚点；21 步 verify + 549 条断言 + 109 个导出
+
 ## [0.3.1] — 2026-11-29
 
 - 第 9 项严重度修正：可疑放弃达 3 条或占比 20% 才升级为 bad（原写死 warn，pre-step 只播 bad，等于发现机制被自己阈值关掉）；九项巡检 + 544 条断言 + 107 个导出

@@ -8,12 +8,13 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-29T16:55:26.794Z｜文件 16 个｜导出 107 个
+生成时间：2026-11-29T17:07:51.630Z｜文件 16 个｜导出 109 个
 
 ## 速查表（按文件）
 
 | 文件 | 导出 | 参数 | 返回形状（从 return 提取） | 写盘 |
 |---|---|---|---|---|
+| `lib/core/anchors.js` | `anchorFactAt` | `row, t` | 变量 fact \| 数组（变量名 out） |  |
 | `lib/core/anchors.js` | `anchorFile` | `stateRoot, domain` | 调用 at(stateRoot, LAYOUT.anchors, `${safe}.j(…) |  |
 | `lib/core/anchors.js` | `associationsFor` | `stateRoot, draft` | { conflicts, complements, candidates, top } |  |
 | `lib/core/anchors.js` | `consistency` | `stateRoot` | 数组 |  |
@@ -23,6 +24,7 @@
 | `lib/core/anchors.js` | `rebuildIndex` | `stateRoot` | 对象 | 是 |
 | `lib/core/anchors.js` | `recall` | `stateRoot, input` | null \| { _score, _why } \| { rows, scanned, indexed } |  |
 | `lib/core/anchors.js` | `renderAnchorsMarkdown` | `stateRoot` | { count, path } | 是 |
+| `lib/core/anchors.js` | `supersedeAnchor` | `stateRoot, id, resolution = {}` | 数组（变量名 rows） \| 数组（变量名 out） |  |
 | `lib/core/anchors.js` | `writeAnchor` | `stateRoot, draft, options = {}` | 调用 associationsFor(stateRoot, draft).confli(…) \| 数组 \| 对象 | 是 |
 | `lib/core/catalog.js` | `diffCapabilities` | `stateRoot` | { fresh, flipped, total } |  |
 | `lib/core/catalog.js` | `learnFromResult` | `stateRoot, execution, text, callId` | null \| 数组 |  |
