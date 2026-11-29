@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.1.3] — 2026-11-29
+
+- 修复完整页无法上下滚动（CSS.page 补 height/minHeight/overflowY）+ 首屏加载态显示 … + 保真度百分比换算修正
+
 ## [0.1.2] — 2026-11-29
 
 - 稳定性修复：列表 key 去 Math.random（防刷新丢焦点）、切回标签页 visibilitychange 立即拉数据

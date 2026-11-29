@@ -303,7 +303,7 @@ test("成功响应把 ready 派发给状态；失败响应派发 failed 并且�
       config: { gateEnabled: true },
       pending: [{ id: "H-001", tool: "pwsh", outcome: "error", hypothesis: "待证伪" }],
       anchorCount: 2,
-      kpi: { fidelity: 50 },
+      kpi: { fidelity: 0.5 },
       unresolvedL2: [{ callId: "c1" }],
       registration: { total: 8, ok: ["a", "b"], failed: [] },
       gateCount: 7,
@@ -429,4 +429,49 @@ test("切回标签页时立刻拉一次（visibilitychange），不等下一个 
   const src = fs.readFileSync(CLIENT_FILE, "utf8");
   assert.ok(/visibilitychange/.test(src), "effect 里没有注册 visibilitychange：用户切回来会先看到最多 5 秒的旧数字");
   assert.ok(/removeEventListener\(s*"visibilitychange"/.test(src), "注册了却没在清理时移除，会泄漏监听器");
+});
+
+
+test("完整页必须能上下滚动：CSS.page 要带 height/minHeight/overflowY（真机 12:16 下半截被切）", () => {
+  const src = fs.readFileSync(CLIENT_FILE, "utf8");
+  const start = src.indexOf("page: {");
+  assert.ok(start >= 0, "找不到 CSS.page 定义");
+  const end = src.indexOf("\n            },", start);
+  const block = src.slice(start, end);
+  assert.ok(/height:\s*"100%"/.test(block), `CSS.page 缺 height:100%（外层高度限死，撑不开）：${block}`);
+  assert.ok(/minHeight:\s*0/.test(block), `CSS.page 缺 minHeight:0（flex 子节点默认不收缩）：${block}`);
+  assert.ok(/overflowY:\s*"auto"/.test(block), `CSS.page 缺 overflowY:auto（滚轮无处可滚）：${block}`);
+  assert.ok(/boxSizing:\s*"border-box"/.test(block), `CSS.page 缺 boxSizing:border-box（padding 会撑破 100% 高度）：${block}`);
+});
+
+
+test("首屏还在读的时候，统计值显示 … 而不是 —（不知道）", () => {
+  const { exports } = loadExports();
+  const { ctx, registrations } = makeCtx();
+  exports.apply(ctx);
+  const Page = componentFor(registrations, "main");
+
+  // 让请求永远挂着：这样页面上呈现的就是「首屏那一帧」，不掺任何后续数据。
+  const restore = installFetch(() => new Promise(() => {}));
+  try {
+    const node = Page({ t: (k) => k });
+    const flat = JSON.stringify(node, (k, v) => (typeof v === "function" ? "[fn]" : v));
+    assert.ok(flat.includes("正在读取插件状态"), "首屏要给一行「正在读取…」的提示，不能装作一切正常");
+    assert.ok(flat.includes('"v":"…"'), "统计值位应当是 …（还没问出来）");
+    const dashes = (flat.match(/"—"/g) || []).length;
+    assert.equal(dashes, 0, `首屏不该出现 —（那是「问过了但没有」），实际出现 ${dashes} 处`);
+  } finally {
+    restore.restore();
+  }
+});
+
+test("保真度是 0–1 的比率，面板必须换算成百分比（0.209 → 20.9%，不是 0.2%）", () => {
+  const src = fs.readFileSync(CLIENT_FILE, "utf8");
+  const m = src.match(/function percent\(value\) \{([\s\S]{0,260}?)\n {10}\}/);
+  assert.ok(m, "找不到 percent() 的实现");
+  assert.ok(/value \* 100/.test(m[1]), `percent() 必须把 0–1 的比率乘 100，实际实现：${m[1]}`);
+
+  // 上游口径的证据：economics.js 里 fidelity = covered / total（0–1），不是百分数
+  const eco = fs.readFileSync(new URL("../lib/core/economics.js", import.meta.url), "utf8");
+  assert.match(eco, /fidelity:\s*total \? Number\(\(covered \/ total\)/, "上游 fidelity 必须是 covered/total 的比率");
 });
