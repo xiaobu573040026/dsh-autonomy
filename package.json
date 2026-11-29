@@ -1,0 +1,66 @@
+{
+  "name": "dsh-autonomy",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "DeepSeekRuntime 自我治理插件：失败捕获器、验证分级闸门、锚点记忆网络、局部知识库、主动联想、工具自发现、永不停止驱动、上下文经济学。侧边栏控制台显示名「智囊」。",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "autonomy": "bin/autonomy.mjs"
+  },
+  "files": [
+    "lib",
+    "bin",
+    "docs",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "slots"
+      ],
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xiaobu573040026/dsh-autonomy.git"
+  },
+  "homepage": "https://github.com/xiaobu573040026/dsh-autonomy#readme",
+  "bugs": "https://github.com/xiaobu573040026/dsh-autonomy/issues",
+  "author": "xiaobu573040026 (小布远程科技)",
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "deepseekruntime",
+    "dsh",
+    "dsh-plugin",
+    "cordis-plugin",
+    "autonomy",
+    "self-governance",
+    "anchors",
+    "sidebar"
+  ],
+  "scripts": {
+    "verify": "node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node test/smoke-installed.mjs && node --test test/fuzz-state.test.mjs && node --test test/concurrency.test.mjs && node --test test/judge-matrix.test.mjs && node --test test/tools-robust.test.mjs && node --test test/recall-quality.test.mjs && node --test test/merge-history.test.mjs && node --test test/mdimport.test.mjs && node test/panel-behavior.test.mjs && node bin/api-report.mjs --check",
+    "test": "npm run verify",
+    "status": "node bin/autonomy.mjs status",
+    "verify-host": "node bin/verify-host.mjs",
+    "api": "node bin/api-report.mjs",
+    "docs:api": "node bin/api-report.mjs"
+  }
+}

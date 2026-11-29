@@ -1,0 +1,24 @@
+# dsh-autonomy 的启用行。
+#
+# 面板/用户改的开关写进 <stateDir>/config.json，并**优先于**这里的值——
+# 否则每次重启都会把用户的开关按回去。
+- insert:
+    - id: autonomy
+      name: dsh-autonomy
+      config:
+        enabled: true
+        # 状态目录留空 = 包目录下的 .state（link: 安装时它就在项目里，稳定可复现）
+        stateDir: ""
+        # 闸门：有未决待证伪假设时拦截推进型工具（只读工具始终放行，保证能自救）
+        gateEnabled: true
+        hardAfter: 3        # 同类失败累计 3 次升级为硬拦
+        maxOpen: 3          # 同时 3 条未决假设就无条件硬拦
+        # 永不停止驱动器：每 25 次工具调用强制一次进度汇报（0 = 关闭）
+        reportEvery: 25
+        stallAfter: 20      # 连续 20 次只读调用无产出判定停滞
+        # 每步前注入提醒（未完成目标 / 未决假设 / 进度节拍）
+        injectEnabled: true
+        maxInjectPerStep: 2
+        # 空库时允许第一条锚点没有 links（之后强制 ≥1 关联）
+        allowFirstAnchorWithoutLinks: true
+        audit: true         # 每次闸门判定写入 gates.jsonl

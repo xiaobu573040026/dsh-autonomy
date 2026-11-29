@@ -1,0 +1,293 @@
+#!/usr/bin/env node
+/**
+ * 一键发布脚本（dsh-autonomy）
+ *
+ *   node scripts/release.mjs --bump minor --notes "新增 XX"
+ *   node scripts/release.mjs --version 0.1.1 --notes "修复 YY"
+ *   node scripts/release.mjs --bump patch --notes "..." --dry-run
+ *   node scripts/release.mjs --bump patch --notes "..." --no-push
+ *
+ * 固定顺序（不要改）：
+ *   1. 校验    npm run verify（13 步全绿）
+ *   2. bump    package.json 的 version
+ *   3. 记账    CHANGELOG.md 在 [Unreleased] 之下插入本次版本小节
+ *   4. 打包    releases/<name>-v<ver>.zip（排除 .git/.state/.test-tmp/releases 等）
+ *   5. 提交    chore(release): v<ver>
+ *   6. 打标    git tag -a v<ver>
+ *   7. 推送    main + tag（HTTP/1.1 + 最多 5 次重试，见 A-077）
+ *   8. 发布    GitHub Release + 上传 zip 资产（幂等）
+ *   9. 快照    release/<ver> 分支
+ *
+ * 凭据顺序（A-DSH17 / A-085）：GH_TOKEN → work/tools/.secrets/token.json → GCM。
+ * GCM 在本机已失效（credential-manager is not a git command），不能只靠它。
+ * token 绝不打印、不写进 .git/config。
+ */
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const pkgPath = path.join(ROOT, "package.json");
+const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+
+const argv = process.argv.slice(2);
+const opt = (name, fallback = null) => {
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 ? (argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : true) : fallback;
+};
+const flag = (name) => argv.includes(`--${name}`);
+
+const dryRun = flag("dry-run");
+const skipPush = flag("no-push");
+const bump = opt("bump");
+const explicit = opt("version");
+const notes = String(opt("notes", "例行发布") || "例行发布");
+
+function semverParts(v) {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v);
+  if (!m) throw new Error(`package.json 里的 version 不合法：${v}`);
+  return m.slice(1).map(Number);
+}
+function nextVersion() {
+  if (explicit && explicit !== true) return String(explicit).replace(/^v/, "");
+  const [major, minor, patch] = semverParts(pkg.version);
+  if (!bump || bump === true) throw new Error("必须给 --bump patch|minor|major 或 --version x.y.z");
+  if (bump === "major") return `${major + 1}.0.0`;
+  if (bump === "minor") return `${major}.${minor + 1}.0`;
+  if (bump === "patch") return `${major}.${minor}.${patch + 1}`;
+  throw new Error(`未知的 --bump 值：${bump}`);
+}
+
+const version = nextVersion();
+const tag = `v${version}`;
+const zipName = `${pkg.name}-${tag}.zip`;
+const zipPath = path.join(ROOT, "releases", zipName);
+const today = new Date().toISOString().slice(0, 10);
+
+const log = (...a) => console.log("•", ...a);
+
+function run(cmd, args, opts = {}) {
+  return execFileSync(cmd, args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    ...opts,
+  });
+}
+
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// ── 凭据（只用于 REST API，push 靠 URL 里注入） ────────────────────────────
+function resolveToken() {
+  if (process.env.GH_TOKEN) return process.env.GH_TOKEN;
+  const dev = path.resolve(ROOT, "..", "..", "tools", ".secrets", "token.json");
+  if (fs.existsSync(dev)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(dev, "utf8"));
+      if (parsed && parsed.token) return String(parsed.token);
+    } catch { /* fall through */ }
+  }
+  try {
+    const out = execFileSync("git", ["credential", "fill"], {
+      input: "protocol=https\nhost=github.com\n\n",
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" },
+    });
+    const line = out.split(/\r?\n/).find((l) => l.startsWith("password="));
+    if (line) return line.slice("password=".length).trim();
+  } catch { /* no GCM */ }
+  return "";
+}
+const token = skipPush ? "" : resolveToken();
+
+// ── 1. 校验 ────────────────────────────────────────────────────────────────
+log("跑 npm run verify（13 步）");
+try {
+  const out = run("npm", ["run", "verify"]);
+  console.log(out.split(/\r?\n/).filter(Boolean).slice(-6).join("\n"));
+} catch (e) {
+  console.log(String(e.stdout || "").split(/\r?\n/).filter(Boolean).slice(-12).join("\n"));
+  throw new Error("测试未全绿，已中止发布");
+}
+const entries = ["lib/index.js", "lib/client.js", "lib/panel.js", "lib/core/anchors.js", "bin/autonomy.mjs"].filter((p) =>
+  fs.existsSync(path.join(ROOT, p)),
+);
+for (const entry of entries) run(process.execPath, ["--check", entry]);
+log(`语法检查通过：${entries.length} 个入口`);
+
+// ── 2. bump ────────────────────────────────────────────────────────────────
+if (dryRun) {
+  console.log(JSON.stringify({ stage: "dry-run", name: pkg.name, from: pkg.version, version, tag, zip: zipPath, notes }, null, 2));
+  process.exit(0);
+}
+pkg.version = version;
+fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
+log(`version → ${version}`);
+
+// ── 3. CHANGELOG ───────────────────────────────────────────────────────────
+const changelogPath = path.join(ROOT, "CHANGELOG.md");
+let changelog = fs.existsSync(changelogPath) ? fs.readFileSync(changelogPath, "utf8") : "# Changelog\n";
+const section = `## [${version}] — ${today}\n\n- ${notes}\n`;
+if (!changelog.includes(`## [${version}]`)) {
+  if (changelog.includes("## [Unreleased]")) {
+    const idx = changelog.indexOf("## [Unreleased]");
+    const afterUnreleased = changelog.indexOf("\n## [", idx + 5);
+    const at = afterUnreleased === -1 ? changelog.length : afterUnreleased + 1;
+    changelog = `${changelog.slice(0, at)}${section}\n${changelog.slice(at)}`;
+  } else {
+    changelog = changelog.replace(/\n*$/, "\n\n") + section;
+  }
+  fs.writeFileSync(changelogPath, changelog, "utf8");
+  log("CHANGELOG 已插入本次小节");
+}
+
+// ── 4. 打包 ────────────────────────────────────────────────────────────────
+fs.mkdirSync(path.dirname(zipPath), { recursive: true });
+if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
+run("tar", [
+  "-a", "-c", "-f", zipPath,
+  "--exclude=.git", "--exclude=node_modules", "--exclude=vendor",
+  "--exclude=.state", "--exclude=.test-tmp", "--exclude=work/tmp",
+  "--exclude=releases", "--exclude=*.zip", "--exclude=*.log", "--exclude=*.bak",
+  "--exclude=CON",
+  "-C", path.dirname(ROOT), path.basename(ROOT),
+]);
+const zipBytes = fs.statSync(zipPath).size;
+log(`打包 ${zipName}（${(zipBytes / 1024).toFixed(1)} KB）`);
+
+// ── 5/6. 提交与打标 ────────────────────────────────────────────────────────
+const ident = (() => {
+  const read = (key, fallback) => {
+    try {
+      const v = run("git", ["config", "--get", key]).trim();
+      return v || fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  return {
+    name: process.env.GIT_AUTHOR_NAME || read("user.name", "xiaobu573040026"),
+    email: process.env.GIT_AUTHOR_EMAIL || read("user.email", "xiaobu573040026@users.noreply.github.com"),
+  };
+})();
+const identityArgs = ["-c", `user.name=${ident.name}`, "-c", `user.email=${ident.email}`];
+
+run("git", ["add", "-A"]);
+if (run("git", ["status", "--porcelain"]).trim()) {
+  run("git", [...identityArgs, "commit", "-m", `chore(release): ${tag}`]);
+  log(`已提交 ${tag}（author: ${ident.name}）`);
+} else {
+  log("工作区干净，跳过提交");
+}
+
+const tagExists = (() => {
+  try {
+    return run("git", ["rev-parse", "-q", "--verify", `refs/tags/${tag}`]).trim().length > 0;
+  } catch {
+    return false;
+  }
+})();
+if (tagExists) {
+  log(`tag ${tag} 已存在，跳过打标`);
+} else {
+  run("git", [...identityArgs, "tag", "-a", tag, "-m", `${pkg.name} ${tag}`]);
+  log(`已打标 ${tag}`);
+}
+
+// ── 7. 推送（token 注入 URL + HTTP/1.1 + 重试） ───────────────────────────
+if (!skipPush) {
+  const origin = run("git", ["remote", "get-url", "origin"]).trim();
+  const repoUrl = (pkg.repository && (pkg.repository.url || pkg.repository)) || origin;
+  const m = /github\.com[/:]([^/]+)\/([^/.]+)/.exec(repoUrl);
+  if (!m || !token) throw new Error("缺 token 或仓库地址，无法推送");
+  const [, owner, repo] = m;
+  const authUrl = `https://${encodeURIComponent(owner)}:${token}@github.com/${owner}/${repo}.git`;
+  const pushArgs = ["-c", "http.version=HTTP/1.1", "-c", "http.postBuffer=524288000", "-c", "http.sslBackend=schannel", "push", authUrl, `HEAD:main`, tag];
+  let pushed = false;
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    try {
+      run("git", [...pushArgs.slice(0, 5), authUrl, ...pushArgs.slice(6)], { stdio: ["ignore", "pipe", "pipe"] });
+      pushed = true;
+      break;
+    } catch (e) {
+      console.log(`  push 第 ${attempt} 次失败：${String(e.stderr || e.message).split("\n")[0]}`);
+      if (attempt < 5) sleepSync(attempt * 3000);
+    }
+  }
+  if (!pushed) throw new Error("push 连续 5 次失败，看 A-077（网络抖动，稍后重跑）");
+  log("已推送 main + tag");
+}
+
+// ── 8. GitHub Release + 资产（幂等） ──────────────────────────────────────
+const repoUrl = (pkg.repository && (pkg.repository.url || pkg.repository)) || "";
+const rm = /github\.com[/:]([^/]+)\/([^/.]+)/.exec(repoUrl);
+let releaseUrl = null;
+let assetUrl = null;
+if (rm && token) {
+  const [, owner, repo] = rm;
+  const H = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+    "User-Agent": "dsh-autonomy-release",
+    "Content-Type": "application/json; charset=utf-8",
+  };
+  let rel = null;
+  const got = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`, { headers: H, signal: AbortSignal.timeout(20000) });
+  if (got.ok) rel = await got.json();
+  if (!rel) {
+    const create = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases`, {
+      method: "POST",
+      headers: H,
+      body: JSON.stringify({
+        tag_name: tag,
+        target_commitish: "main",
+        name: `${tag} — ${notes}`,
+        body: `- ${notes}\n\n完整变更见 [CHANGELOG.md](https://github.com/${owner}/${repo}/blob/main/CHANGELOG.md)。`,
+        draft: false,
+        prerelease: false,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!create.ok) throw new Error(`创建 Release 失败：${create.status} ${await create.text()}"`);
+    rel = await create.json();
+  }
+  releaseUrl = rel.html_url;
+  log(`Release：${releaseUrl}`);
+
+  const assets = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/${rel.id}/assets`, { headers: H, signal: AbortSignal.timeout(20000) });
+  if (assets.ok) {
+    for (const a of await assets.json()) {
+      if (a.name === zipName) {
+        await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/assets/${a.id}`, { method: "DELETE", headers: H, signal: AbortSignal.timeout(20000) });
+      }
+    }
+  }
+  const upload = await fetch(`https://uploads.github.com/repos/${owner}/${repo}/releases/${rel.id}/assets?name=${encodeURIComponent(zipName)}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "dsh-autonomy-release", "Content-Type": "application/zip", "Content-Length": String(zipBytes) },
+    body: fs.readFileSync(zipPath),
+    signal: AbortSignal.timeout(120000),
+  });
+  if (!upload.ok) throw new Error(`上传资产失败：${upload.status} ${await upload.text()}`);
+  assetUrl = (await upload.json()).browser_download_url;
+  log(`资产已上传：${assetUrl}`);
+} else {
+  log("跳过 GitHub Release（缺 token 或仓库地址）");
+}
+
+// ── 9. 快照分支 ───────────────────────────────────────────────────────────
+try {
+  run("git", ["branch", "-f", `release/${version}`, tag]);
+  if (!skipPush) {
+    const origin = run("git", ["remote", "get-url", "origin"]).trim();
+    const authUrl = origin.replace("https://", `https://${encodeURIComponent("xiaobu573040026")}:${token}@`);
+    run("git", ["-c", "http.version=HTTP/1.1", "push", authUrl, `release/${version}`]);
+  }
+  log(`快照分支 release/${version} 已推送`);
+} catch (e) {
+  console.log(`  快照分支推送失败（不影响发布）：${String(e.stderr || e.message).split("\n")[0]}`);
+}
+
+console.log(JSON.stringify({ stage: "released", name: pkg.name, version, tag, zip: zipPath, releaseUrl, assetUrl }, null, 2));

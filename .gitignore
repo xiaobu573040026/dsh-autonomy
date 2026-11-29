@@ -1,0 +1,11 @@
+# 运行时状态与临时产物，绝不入库
+.state/
+.test-tmp/
+work/tmp/
+releases/
+*.zip
+*.log
+*.bak
+node_modules/
+vendor/
+CON

@@ -1,0 +1,604 @@
+# dsh-autonomy 设计文档
+
+> 定位：把「自主学习 / 自主纠错 / 自主强化」从口号落成**宿主里能强制执行**的三条通道 + 八个模块。
+> 判定标准不是"我写了规则"，而是"模型不照做时会发生什么"。
+>
+> 本文件所有机制都对应代码里的一行，所有失效模式都在 `test/scenarios/` 里有对应用例。
+
+---
+
+## 0. 反例驱动：这套东西为什么长成这样
+
+八个模块不是为了覆盖清单，每个都是从一次真实事故反推出来的。事故描述来自上一个会话（xaga 临时 root 项目）。
+
+| # | 事故 | 根因类别 | 对应模块 | 硬拦在哪一行 |
+|---|---|---|---|---|
+| 1 | 把 `add_key` 的 EDQUOT 误判成 SELinux DENIED，进而否定整条载荷投递通道 | 把"我没找到方法"表述成"这条路不成立" | 失败捕获器 + **否定性断言闸门** | `lib/core/gate.js` `recordFailure()` 写死的假设模板 + `anchors.js` `writeAnchor()` 的 `samples ≥3` 校验 |
+| 2 | 只试 skb / dgram 两种通道就判死，第三种 root 配额通道从未试 | 一次失败否定能力 | 工具自发现 + 二十原则文案 | `lib/core/catalog.js` `observeToolResult()` 的 `suspect-unusable` 判定 |
+| 3 | 把工具链假象当事实（keyctl 小 buffer 读全 0、adb 拆坏 `grep -E`、toybox 在大文件上 segfault） | 未区分"工具坏了"与"事实如此" | 失败捕获器（全 0 / 截断 / 可疑干净三态） | `lib/core/judge.js` `classifyResult()` |
+| 4 | 用 `getuid()` 和 `/proc/status` 判断 cred 是否被改，而这两个都不反映 cred | 未先建立无损观测就盲试 | 验证分级闸门（L2） | `lib/core/judge.js` `gateLevel()` + `anchors.js` verified 必须有 evidence |
+| 5 | 等 `adb shell` 返回导致"看起来卡住"，其实只是 rootd 继承了 stdout | 把等待当阻塞 | 永不停止驱动器（停滞检测） | `lib/core/driver.js` `tick()` 的 `readonlyStreak` |
+| 6 | 上下文压缩把 `__rb_erase_augmented` 两笔 store 的顺序约束压掉，之后重复撞同一只读页崩溃 | 压缩不区分可重建与不可重建 | 上下文经济学（保真度 KPI + PINNED） | `lib/core/judge.js` `pinReasons()` + `economics.js` `decideCompression()` |
+
+**共同点**：六次里没有一次是"不知道怎么做"，全部是"用错的方法得出了确信的结论"。所以这套插件的核心不是帮模型想，而是**让错误的确认成本变高**。
+
+事故 1 还有一层前五个场景覆盖不到的东西：它的错误不在工具输出里，在**模型自己写的那句话里**。`judge.js` 能看见 `0000000000000000`，看不见「这条路不成立」。所以第 5 个场景（`s5`）把闸门挪到锚点落盘那一刻 —— 否定性措辞要么带 3 个样本，要么改写成「暂未找到方法（试过 X、Y）」。两条路都能走，只是「不成立」不再免费。
+
+### 0.1 第七个案例：插件自己成了事故（2026-11-28，真宿主）
+
+前六个案例都关于"人怎么想错"。第七个是这套插件在真环境里**亲手制造**的事故，也是全部设计里唯一一次由成品造成的破坏，必须原样记下。
+
+**经过**：插件装进 `C:\Users\SGY666\.dsh\profiles\desktop`，用户重启后开始工作。`.state/steps.json` 显示 `tools/pre-execute` 真被调用了 28 次（加载成功）。随后 `.state/gates.jsonl` 涨到 49 行，其中 L14–L41 是连续 27 次 `cancel`；`.state/hypotheses.jsonl` 从 3 条涨到 22 条；用户报告 **「其他对话里出现大量工具调用的报错」**；最终只能从 `dsh.profile.bundles` 里删掉一行才恢复。
+
+**十个缺陷**（每条都有当时的磁盘证据）：
+
+| # | 缺陷 | 现场证据 | 修法 |
+|---|---|---|---|
+| F1 | **拦截即污染**：被 cancel 的调用仍会走到 `tools/result` 且带 `isError:true`，于是被记成新假设 | 两条 `edit/error` 的 head 都是 `Error: tool call aborted before dispatch` | `index.js` 用 `selfCancelled` 集合认领自己拦下的 callId，回来直接丢弃 |
+| F2 | 指纹不含会话/来源，不同工具各记一条同因假设 | 14 个工具 → 14 条 | 由 F3 的封顶与 F9 的隔离共同消解 |
+| F3 | `maxOpen` 只判不封：它决定"是否 hard"，不决定"是否新建" | open 3 → 18 | `recordFailure()` 达上限改记 `gates.suppressed`，不新建 |
+| F4 | hard 时白名单失效，连 `acp_status`/`skill`/`toolbox` 都被拦 | L14–L41 的 cancel 工具清单 | `gateDecision()` 把只读/观测判定提到 hard 之前，**无条件**放行 |
+| F5 | **逃生舱是空壳**：`autonomy_*` 豁免存在，但 8 个工具一个也没注册成功 | 调 `autonomy_resolve` → `unknown tool`；而 `gates.jsonl:13` 里 pre-execute 先给了 allow | 由 F6 的降级路径覆盖 |
+| F6 | 注册失败只 `logger.warn`，闸门照常收紧 | 8/8 全失败，无 error 级日志 | 注册结果变显式状态；有失败 → 闸门自动降级为只观测，并注入告警 |
+| F7 | ENOENT 也算异常 | `read .state/config.json`（本就不存在）被判 failed-run —— 而它是"配置没写进去"的证据 | `judge.js` `isProbeMiss()`：读取类工具的"没找到"不建假设，只记 `probe-miss` |
+| F8 | 词面扫描不分工具 | `read` 读到源码里的 `Unexpected token` 被判 `suspicious-clean`（事故 3 在插件自己身上重演） | `TEXT_ONLY_TOOLS` 白名单：读取类不跑 `FAILURE_WORDS` |
+| F9 | 状态不按会话隔离 | 所有会话共享一份 `hypotheses.jsonl` | `loadPending({sessionId})` + 注入也按会话过滤 |
+| F10 | **工具定义缺 `output.schema` / `output.render`，真宿主一律拒收** | 修好 F1–F9 装回后，`gates.jsonl` 的 allow 行带 `DEGRADED` 标记（= `registrationHealth.failed` 非空），且工具清单里查不到任何 `autonomy_*` | `lib/tools.js` 定义层统一补 `output`（对照 `dsh-tool-session-query/src/index.ts:46-49` 的 `TEXT_OUTPUT`）；注册结果落盘成 `.state/registration.json`，不再依赖读不到的 logger |
+| F11 | `verify-host` 只判「加载过没有」，不判「加载的是哪一版」 | 宿主 20:37:11 启动、`steps.json` 在涨，却判 `loaded-and-working` —— 跑的其实是改坏之前的快照，F10 是否修好从未被验证 | `listStaleSources(hostStart)`：`lib/` 下任何 `mtime` 晚于进程启动的文件都算过期 → `stale-code-needs-restart`，排在 loaded 之前 |
+| F12 | 面板 404：`webServer` 上没有 `router` 属性，`typeof router?.get !== "function"` 静默 return | 用户看到卡片渲染了但「读取状态失败：HTTP 404」；服务端零日志 | 照 `dsh-zh-thinking/lib/api.js` 的真实契约：`webServer.register({kind:"exact", path, handler})` + `ctx.effect`，前缀 `/dsh-autonomy/api/*` |
+| F13 | 拦截粒度是「工具名」：一次 `npm run verify` 失败 → 之后所有 `pwsh`（连 `echo ok`）一起被拦 | `open=3 ≥ hardAfter` 后 `pwsh` 与 `edit` 整类被拦，连修它们所需的工具也被锁死；`gates.jsonl` 的 cancel 行可证 | 第二拦截点改成「同一条命令」：`invocationKey(name, args)`（数字归一成 `#`，400 字符上限）；`adb reboot` 从不可逆表删除（设备重启可恢复） |
+| F14 | 宿主层中断 `ABORTED_BEFORE_DISPATCH` 被记成失败 → 假设 → 更紧 → 更多中断 | 工具表里 `pwsh 141 次 72%`、`edit 94 次 84%` 的失败模式都是它 | `captureResult` 按宿主错误码豁免，只记 `external-abort` 痕迹；**对照：真实失败仍记假设** |
+| F15 | **叙述里的退出码**：`extractExitCode` 全文搜第一个 `[exit code: N]` | `autonomy_resolve` 打印被关闭假设的原文（含旧退出码）→ 「关闭假设」这个动作被判 exit:1 → 新假设 → 关闭它 → 再建；铁证 `H-082 [read/error] exit:3` 是读测试文件读到的字面量 | 只认最后一个非空行**行末**的 `/\[exit code:\s*(-?\d+)\]\s*$/i`；叙述中间出现的一律不算 |
+
+**F10 是在修完前九个之后才暴露的**，值得单独说一句：本地测试的假 `ctx.tools.register` 是恒等收集，**从不校验定义形状**，所以 7 个场景 223 条断言全绿也没发现它 —— 宿主拒收全部 8 个工具，而插件自己毫无察觉，还照常收紧闸门。这正是事故 3（把工具链假象当成事实）在一个更隐蔽的层面重演：**测试用的替身太宽容，等于没测**。判据不在源码里，只在 `.state/registration.json` 里 —— 所以那份文件必须是插件在 `apply` 时就写出来的，而不是等出事后去猜。
+
+**根因一句话**：`gateDecision()` 的旧语义是「有 ≥1 条 open 假设就 cancel 一切非豁免调用」，而唯一能降 open 的通道因 F5 不存在 —— 于是插件把唯一的出口焊死了。
+
+**修法不是调参数，是改语义**。新语义写在 `lib/core/gate.js` 的 `gateDecision()` 注释里：
+
+> 拦「推进世界」，不拦「看清世界」；默认放行，只在能说清"为什么这次一定不产生新信息"时拦。
+>
+> 只有两个拦截点：① **不可逆操作 + 有未决假设**；② hard 之后**重复同一个工具**。
+
+**代价必须说清**：闸门强度从"任何推进都拦"降到"不可逆才拦"，这是**用强度换可住性**。原设计想要的是"逼你先承认有个现象没解释"，但实现成了"什么都别做"。一个把你锁死的约束不是约束，是故障。
+
+**这次事故暴露的方法论缺口**（比代码缺陷更重要）：前六个场景测的都是「拦住没有」，没有一个测「拦住之后还能不能活」。`s7-gate-livelock.mjs` 补的就是这一半 —— 它回放 `gates.jsonl` 的每一种形态，包括"我自己拦下的调用不会变成新燃料"。
+
+**F11–F15 是修完 F1–F10 之后、在真宿主里连续踩出来的**。它们的共同形态值得单独写一句：**每一个都是「插件自己的观测/输出，被插件自己当成了世界的事实」** —— verify-host 把「跑过」当成「跑的是这版」（F11）；闸门把自己 cancel 的结果记成失败（F1）；把宿主的中断记成能力失败（F14）；把自己的回显文本里的退出码记成本次失败（F15）。事故 3（把工具链假象当事实）在插件身上换着形态重演了四次。对应的通用修法只有一条：**判定「这次失败」之前，先问「这个输出来自世界，还是来自我自己」**。
+
+---
+
+## 1. 架构：三条通道 + 三层落盘
+
+### 三条通道（都在 Cordis 钩子上，不是我自己的约定）
+
+| 通道 | 钩子性质 | 用途 | 代码 |
+|---|---|---|---|
+| 事前 | `tools/pre-execute` **waterfall** | 拦截/要求确认；同时做工具观测与步数节拍 | `lib/index.js` `guard()` |
+| 事后 | `tools/result` **事件** | 强制把异常结果转成待证伪假设；登记不可压条目 | `lib/index.js` `captureResult()` |
+| 主动 | `agent/pre-step` **waterfall** | 每步前把未完成目标 / 未决假设 / 进度节拍注入 messages | `lib/index.js` `injectReminder()` |
+
+**安全不变量（写死，不可配置）**：
+- 两个 waterfall 都是先 `await next()` 拿到 `decision`，再用内层 try 装饰；任何内部异常都 `return decision`。
+- `next()` 只调用一次；**绝不返回 `undefined`**（宿主 `preStep()` 会读 `decision.kind`，undefined 会让每个 turn 抛 `Cannot read properties of undefined`）。
+- 上游已给出非 `allow` 决定时原样返回，不覆盖。
+
+### 三层落盘（`<stateDir>` 下）
+
+```
+anchors/<domain>.jsonl   原子锚点（A-001…），追加写；mergeAnchor 就地合并但留 history
+index.json               倒排索引 + 邻接表（rebuildIndex 重建，可丢弃）
+kb/<domain>.md           四段分片知识库（索引/关键机制/约束/未解问题）
+pending.jsonl            待证伪假设（H-001…）
+gates.jsonl              每次闸门判定留痕（谁被拦、为什么）
+hypotheses.jsonl         不可压条目登记（待锚点覆盖）
+objectives.jsonl         目标栈
+steps.json / kpi.json    步数节拍 / KPI 快照
+tools.json               工具观测与可用性判定
+events.jsonl             锚点/能力/闸门事件流
+config.json              面板或用户改的开关（优先于 cordis.patch.yml）
+kb/PINNED.md             导出给压缩器的「不许压缩」清单
+kb/ANCHORS.generated.md  锚点人读视图
+```
+
+`stateDir` 解析顺序：`config.stateDir` → `DSH_AUTONOMY_STATE` → 包目录下 `.state`。
+`link:` 安装时包目录就在项目里，所以默认状态目录落在 `work/dsh-autonomy/.state`，**不会散到桌面或 %TEMP%**。
+
+---
+
+## 2. 八个模块
+
+### 2.1 失败捕获器
+
+**触发条件**（`judge.classifyResult`）：`needsHypothesis(outcome) === true`，即除了干净 `OK` 以外的五种：
+`ERROR`（`isError` 或 `[exit code: N≠0]`）、`EMPTY`（无文本）、`ALL_ZERO`（≥8 字符且全 0）、`SUSPICIOUS_CLEAN`（成功码但正文含 `permission denied` / `segmentation fault` / `syntax error` 等 15 类措辞）、`TRUNCATED`（含 `[truncated]` 等标记）。
+
+**数据结构**（`pending.jsonl` 一行）：
+```json
+{ "id": "H-001", "fingerprint": "a1b2c3d4e5f6", "tool": "pwsh", "outcome": "all-zero",
+  "signals": ["all-zero"], "args": {...}, "head": "<原始输出前 600 字符>",
+  "hypothesis": "本次 pwsh 调用以 all-zero 结束（信号：all-zero）。待证伪：这是「参数/环境/工具链」问题，还是「能力本身不存在」？",
+  "mustTest": ["换 ≥3 个不同样本（换参数/换路径/换工具）", "对每个样本记录原始错误文本", "确认工具链自检输出不是假象"],
+  "occurrences": 1, "status": "open", "createdAt": "..." }
+```
+
+**落盘**：`<stateDir>/pending.jsonl`。
+
+**机制要点**：
+- 同 `fingerprint`（`sha1(tool + 归一化参数)` 前 12 位，数字归一成 `#`）的失败只累加 `occurrences`，不新建假设 —— 防刷屏，同时让"重复同样的东西"可计数。
+- `head` 保留原始输出片段：**压缩也删不掉**（它进 pending.jsonl，不进对话上下文）。
+- 假设文案**写死**了"参数/环境/工具链"与"能力本身不存在"的并列，模型想单方面放大成后者时，上下文里先看到的是前者。
+
+**失效模式（已知）**：
+- 只看文本形态，不读语义。一个真正成功的命令如果正文里恰好出现 `permission denied`（比如 `cat` 了一个含该词的日志）会被判 `SUSPICIOUS_CLEAN`。**代价是有意选的**：宁可多一条待证伪假设，也不要放过一条假象。
+- `ALL_ZERO` 阈值是 8 字符，对于"本来就该是单个 0"的输出会误判。缓解：这类输出通常很短，`head` 会暴露原文，`autonomy_resolve` 一条证据即可关闭。
+- 不含退出码的失败（比如宿主返回 `isError:false` 但内容明显是错）只能靠 `SUSPICIOUS_CLEAN` 的 15 条措辞兜，属于覆盖不全。
+
+**真宿主事故后的四条加固**（2026-11-28，详见 §0.1）：
+- **不捕获自己造成的失败**（F1）：`tools/pre-execute` 拦下的调用，其结果仍会回到 `tools/result` 且带 `isError:true`。插件用 `selfCancelled` 认领这些 `callId` 并丢弃 —— 否则「拦一次 → 多一条假设 → 更紧」会变成自锁环。
+- **探测未命中不是失败**（F7）：读取类工具报 `ENOENT` / `no such file` / `不存在` 时只记 `gates.probe-miss`，不建假设。写入类报同一个错误仍是失败（`isProbeMiss()` 只在 `TEXT_ONLY_TOOLS` 上生效）。
+- **读取类不跑词面扫描**（F8）：`read` 读到源码注释里写着 `Unexpected token`，说明文件里有这四个字，不说明任何东西失败了。`TEXT_ONLY_TOOLS` 白名单之外的未知工具仍照旧扫词（宁可误报）。
+- **上限只判不封是缺陷**（F3）：`maxOpen` 曾只决定"是否 hard"，不阻止新建，真宿主里 open 从 3 涨到 18。现在达上限即不新建，改记 `gates.suppressed`。
+
+---
+
+### 2.2 验证分级闸门
+
+**两级拦截设计**（`gate.gateDecision`）：
+
+| 状态 | 只读/观测型工具 | 同工具换样本重试 | 推进型工具 | 不可逆命令 |
+|---|---|---|---|---|
+| 无未决假设 | 放行 | 放行 | 放行 | 放行 |
+| 有未决假设（未达阈值） | 放行 | **放行** | 放行 | **cancel** |
+| 同类失败 ≥ `hardAfter`(3) 或未决 ≥ `maxOpen`(3) | **放行** | **cancel** | **cancel**（仅限同工具） | **cancel** |
+
+**这张表是事故后重写的，不是初版。** 初版第二行是「推进型 → cancel」、第三行是「观测型 → cancel」（`autonomy_*` 除外），而真宿主里唯一能降 open 的工具恰好是 `autonomy_*` —— 它又没注册成功。结果：闸门把所有出口焊死，整个 profile 不可用（§0.1）。
+
+**现在的判据只有两条**（`gate.gateDecision`）：
+
+1. **不可逆操作 + 有未决假设 → cancel**。写盘/刷机/推生产之前，先承认手上还有没解释的现象。
+2. **hard 之后重复同一个工具 → cancel**。同一个工具再试一次确实不产生新信息。
+
+其余一律放行。**只读/观测型工具无条件放行**，包括 hard 状态 —— 拦「推进世界」不拦「看清世界」，这条边界比 hard 等级更优先（F4：事故里连 `acp_status`、`skill`、`toolbox` 都被拦了，模型连自救的工具都拿不到）。
+
+**为什么"同工具换样本"必须放行**：假设里写着"必须换 ≥3 个样本再判"。如果闸门把第 2、3 个样本也拦了，模型唯一能做的是草率写个证据把闸门关掉 —— 那正好复刻事故 2。这条不是宽松，是消除自相矛盾。上限由 `hardAfter` 兜住，不会无限刷。
+（此条是实测发现的缺陷：初版把软闸门写成"只放行观测型工具"，`test/scenarios/s2` 直接暴露。）
+
+**强度换可住性，这个代价必须明说**：闸门从"任何推进都拦"降到"不可逆才拦"。原意是"逼你先承认有个现象没解释"，实现成了"什么都别做"。**一个把你锁死的约束不是约束，是故障。** 补偿手段不是把闸门重新收紧，而是 `agent/pre-step` 每轮把未决假设摆到眼前 —— 提醒可以每轮出现且零成本，拦截不能。
+
+**L0/L1/L2 判定**（`judge.gateLevel`）：满足任一即 L2 —— 自我声明 L2 / 与旧锚点冲突 / 异常地干净 / 不可逆 / 可疑干净；ERROR 归 L1；批量操作归 L1；其余 L0。
+
+**L2 的硬约束落点（两条）**：
+1. `anchors.writeAnchor()` 拒绝 `confidence=verified` 但没有 `evidence`（≥8 字符）的锚点 —— "结论要写进交付物"那条 L2 条件的强制实现，不能只在提示里说。
+2. **L2 证据链**（`gate.unresolvedL2` / `markEvidence`）：每次工具结果判出 ≥L1 就写一条 `kind:"level"` 审计，L2 的条目 `evidenceRef: null` 记作**欠账**；`autonomy_anchor`（带 `sourceCallId`）或 `autonomy_resolve`（`makeAnchor`）补上后销账，`pre-step` 每轮把欠账摆到眼前，直到补完。
+
+为什么不直接拦：L2 的五条（不可逆 / 结论用于下一步 / 与旧信念冲突 / 异常地好 / 进交付物）**都是该做的事**。拦它等于让模型绕开，正确的收紧点是"做完必须能说清凭什么"。这也是这一段曾经的缺口 —— `gateLevel()` 早就写好，却**一个调用点都没有**，判级只是装饰（和 `autonomy_goal`/`webServer` 完全同类，见 A-DSH35）。
+
+**数据结构**（`gates.jsonl`）：
+- 拦截记录：`{ ts, kind:"cancel", tool, callId, reason, open, step }`
+- 判级记录：`{ ts, kind:"level", level, reasons, tool, callId, outcome, evidenceRef }`
+- 探测未命中：`{ ts, kind:"probe-miss", tool, callId, outcome }`（F7）
+- 超过上限被压下：`{ ts, kind:"suppressed", tool, callId, outcome, signals, openCount, maxOpen, head }`（F3）
+- 降级标记：`kind` 记录里带 `degraded: true` 时表示当次判定发生在工具注册失败之后（此时一律放行，见 F6）
+
+**失效模式**：
+- 工具名是唯一判据，"推进型"与"取证型"由固定名单决定（`EXEMPT_READONLY` 13 个 + `OBSERVATIONAL` 13+ 个）。名单外的取证工具会被误拦 —— 缓解办法是用 `autonomy_` 前缀或只读工具取证。
+- 会话隔离依赖 `execution.agent.session.id`。拿不到 id 时 `loadPending` 不过滤，退化为全局共享（真宿主事故的形态）。这是**已知的降级路径**，不是保证。
+- L2 欠账只按 `callId` 销账。宿主不给 `callId` 的调用（理论上存在）会一直挂账 —— 这时只能靠 `autonomy_resolve` 的 evidence 手动覆盖，或改 `gates.jsonl`。
+- **工具注册失败时闸门自动全放行**（F6）。这是刻意的：没有 `autonomy_resolve` 就没有降 open 的通道，收紧只会把人锁死。代价是"插件半残时它不再保护你"—— 但会以 error 级日志和每轮注入的方式说明这一点。
+
+---
+
+### 2.3 锚点记忆网络
+
+**触发条件**：模型主动写（`autonomy_anchor action=write`）；或关假设时 `makeAnchor=true`。
+
+**硬校验**（`anchors.writeAnchor`，缺一不可）：
+`title` ≥4 字符 / `fact` ≥8 字符 / `triggers` ≥1 / `falsify` ≥6 字符 / `links` ≥1 且必须指向已存在 id / `kind` 与 `confidence` 枚举合法 / `verified` 必须有 `evidence`。
+第一条锚点允许无 links（`allowFirstAnchorWithoutLinks`），之后强制有 —— 否则库起来后就全是孤岛。
+
+**否定性断言闸门（事故 1 的机器化）**：
+`fact` 或 `title` 一旦命中否定性措辞（不成立 / 不可能 / 不可行 / 做不到 / 被拒绝 / 行不通 / 无法复用 / 无法加载 / unsupported / not possible …），就必须给 `samples` **≥3 条**，每条 ≥6 字符且写清「样本是什么 + 得到什么原始结果」；`0 < samples < 3` 时拒绝文案会说「当前 2 条，还差 1 条」。
+
+理由不是"要求严谨"，是**事故 1 的真实代价**：xaga 那次把 `add_key` 的 EDQUOT（配额）读成 SELinux DENIED，只试了 skb / dgram 两条通道，就写下「投递通道不成立」，导致后来整条路径连试都不试。危险的从来不是"结论错了"，而是**措辞把「我没找到方法」升级成了「这条路不存在」**。3 这个数字来自 AGENTS.md 第二十原则，不是拍的。
+
+**诚实豁免**：`SOFT_CLAIM`（暂未找到 / 未尝试 / 还没试 / 待验证 / 不确定 …）一旦出现，就不算否定性断言，不要求样本。这是刻意留的口子 —— **「暂未找到方法（试过 X、Y）」是有价值的陈述，「这条路不成立」不是**，机制必须让人能选前者。拒绝文案里也直接给出这条替代路径，而不是只说不许。
+
+落盘后 `record.samples` 与 `record.negativeClaim: true` 一并保存：没有这一栏，三个月后没人知道当初试了几条通道。
+
+**数据结构**：
+```json
+{ "id": "A-012", "title": "...", "fact": "...", "triggers": ["...","..."],
+  "links": ["A-003","A-017"], "domain": "kernel", "kind": "trap",
+  "files": ["..."], "falsify": "...", "confidence": "verified",
+  "evidence": "E-003 / lib/core/gate.js:118", "pinned": false,
+  "samples": ["skb 通道：EDQUOT，配额 200 字节", "dgram：EDQUOT，配额 20 字节", "root 通道：未尝试"],
+  "negativeClaim": null,
+  "source": { "callId": "call-7" }, "createdAt": "...", "updatedAt": "..." }
+```
+
+**检索（`anchors.recall`）**：不是关键词匹配，也**不是**"触发器命中 or 整串包含"的两段式。三路加权求和：
+
+1. **触发器命中** → 每个 +1.0，`_why = "trigger:<词>"`
+2. **文本层**（始终参与，不是退路）→ 标题含候选词 +0.35/词、事实含 +0.15/词，上限 1.5，`_why = "text:<n>项"`
+3. **图扩散** → 1 跳 ×0.4、2 跳 ×0.15，`_why = "hop1"/"hop2"`
+
+**候选词** = 英文/数字 token（≥2 字符）+ **中文 2-gram 滑窗**。中文没有空格，整句当一个 token 会让"自锁"永远匹配不到"锁死"；2-gram 不解决同义，但解决"换一种说法就一条都取不到"——实测那是更常见的失败。
+
+**三条确定性约束**（都是 2026-11-29 审查里实测出来的，不是设计洁癖）：
+- 分数先按 4 位小数的整数比较 —— 图扩散是浮点累加，同样的分数在不同遍历顺序下会差最后几位，直接比浮点会让同一份数据给出不同排序。
+- tiebreak 用**标题**而不是 id —— id 按写入顺序发放，换个顺序同一组标题会拿到不同 id。
+- 图扩散**每一跳先收集全部入边、取该跳内最大 base，再统一写分** —— 旧实现边走边写 + "已激活就跳过"，于是同一个邻居只有第一个到达的边算数。实测同一份数据、相反写入顺序，中心锚点分别拿到 1.40 与 0.54（两条入边的 base 是 3.5 与 1.35）。
+
+**实测召回质量**（`test/recall-quality.test.mjs`，20 条锚点 / 10 个查询 / 反向写入顺序对照）：
+- Top-1 命中 **8/10**（旧实现 5/10）
+- 相反写入顺序 top-3 完全一致；同一数据连查两次完全一致
+- 无关查询（"今天天气怎么样适合出去玩吗"）召回 0 条
+- **已知天花板**：无 embedding 就没有同义能力，`开放词 → 触发词里写作 maxOpen` 这类子串/换词查询仍会漏。这条限制写成了 `KNOWN_MISSES` 断言 —— 将来修好了它会红，逼更新认知。
+
+**为什么不去掉触发器只做全文匹配**：触发器是人**主动**写的"将来我会用什么词想起它"，是意图；全文匹配是统计巧合。两者权重不同，但都不能省 —— 只靠触发器，模型现编的问法取不到；只靠全文，短查询会把整个库拉进来。
+
+**失效模式**：
+- `links` 只有"至少 1 条"，没有上限、没有类型标注 —— 稠密之后 2 跳扩散会把整个库拉进来。当前靠 top-k 截断兜，属于粗糙。
+- **`mergeAnchor` 是就地合并**，不是「追加新版本 + mergedInto」—— 2026-11-29 审查发现文档原先这样写，而 `mergedInto` 在代码库里一次都没出现过。现在每次合并往 `record.history` 追加一条变更摘要（合进来的 fact/triggers/links/files、置信度从几到几、时间戳），所以能回答「上个月我往这条里塞了什么」；但**不能**回滚到合并前的完整状态（那需要版本表，不在当前范围）。为什么接受这个限制：真正的问题不是「能不能回滚」，而是「三个月后看不出来源」；history 解决了后者，前者在一次误合并时可以用备份的 jsonl 手工恢复。
+- 触发词质量完全依赖模型。差触发词 = 永远想不起来。**缓解**：文本层现在始终参与，所以"触发词写得差但标题/事实写清楚了"仍能被召回；这不是替代品，只是兜底。
+- 中文 2-gram 会产生大量噪声词（"的是"、"一个"），它们命中标题的机会不低。当前靠权重低（0.15/词）压住，压不住时表现为"噪声条目排在第二三位"——属于可接受劣化，不是正确性问题。
+
+**Markdown 双向通道（`lib/core/mdimport.js`）—— 否则模块 3 在真机上等于空库**
+
+项目里存在**两套**锚点：人写的 `work/refs/ANCHORS.md`（实测 174 个 `### A-xxx` 块，AGENTS.md 第六原则要求每条事实都落这里）和插件写的 `.state/anchors/*.jsonl`。刚做完召回改造时，插件库是 **0 条** —— `autonomy_recall` 在真机上召不回任何东西，模块 3 只是"实现了"。
+
+**解析器是被真实文件逼出来的，不是按设计稿写的**。三轮硬数字：初版只认 `- **事实**：` ⇒ **6/174**；补「无 `- ` 前缀」「粗体后带`（说明）`」「更多字段名」⇒ **58/174**；把续行规则从「必须缩进」改成「非空、非 `---`、非 `#` 开头就接回上一字段」⇒ **163/174**（A-065 的事实正文整段在 ``` 代码块里，缩进规则接不住）；再给否定性历史条目开口子 ⇒ **174/174**。
+
+四条从真实文件里学到的规则：
+- 同字段写多次要**拼接**而不是覆盖（A-DSH10 里有三条 `- 事实：`，覆盖只剩最后一条）。
+- 无「事实」时退到 `动作 / 教训 / 结论 / 下一步`（A-068 只写了「动作」）。
+- 编号要**归一化**：`A-DSH7` 与 `A-DSH07` 指同一条，`A-<n>` 补 3 位、`A-XXX<n>` 补 2 位。
+- 关联里的 `→ A-002（符号解码）` 要把括号说明剥掉。
+
+**导入必须两阶段**。第一版边写边校验，**143/174 条关联被裁掉** —— 因为 `links` 指向的条目可能排在同一份文件的后面，此时库里还不存在。现在：阶段 A 全部写入且 `links: []`（带 `allowFirstWithoutLinks + skipLinkCheck + skipIndex + allowNegativeWithoutSamples`，逐条重建索引是 O(n²)）；阶段 B 按 domain 回到 `anchorFile` 用 `mutateJsonl` 统一补 links，只留真存在的，其余进 `droppedLinks` 报告点名，最后 `rebuildIndex` 一次。
+
+两个只为导入存在的口子，注释都写明「工具层永远不传」：
+- `skipLinkCheck` —— 绕过「至少 1 条 links」（导入时关联是整批建立的）。
+- `allowNegativeWithoutSamples` —— 历史条目当年没记样本，放行但写 `record.missingSamples = true`，**不装合格**。断言「某条路不可行」却拿不出样本，是这套机制最想防的形态；导入既不丢它也不给它合格证。
+
+**实测**：`import ..\refs\ANCHORS.md` → 174 块 / 新导入 174 / 已存在 0 / 2 条关联指向库外被裁并点名（`A-DSH13 缺 A-DSH07`、`A-DSH95 缺 A-DSH94`）；**幂等复跑 → 新导入 0 / 已存在跳过 174**。往返（导出 → 再解析 → 再导入）后每条 `links` 不变，`test/mdimport.test.mjs` 10 条断言盯住这些。
+
+**失效模式**：Markdown 结构再变（比如新加字段名）会静默丢掉那一段正文 —— 现在的兜底是「无事实就退到动作/教训/结论」，兜不住时该条会进 `skipped` 报告而不是消失；但 `skipped` 只在 CLI 输出里，工具层看不到。
+
+---
+
+### 2.4 局部知识库
+
+**触发条件**：`autonomy_kb action=add`（写）、`digest`（读压缩视图）、`pinned`（导出不许压清单）。
+
+**结构**：每域一个 Markdown，固定四段，缺段显式写"（空）"—— 空段本身是信息：
+`## 索引` / `## 关键机制` / `## 约束` / `## 未解问题`。
+
+**强制**：`add` 必须带 `anchorId`，且该锚点**必须已存在**（挂 A-999 会被拒）。知识库条目不是散文，是"能追到锚点"的可验证断言。
+
+**压缩视图（`kb.digest`）**：按 `pinReasons` 打分排序，带数值/约束的条目优先；超预算的**直接裁掉并计数，不做摘要** —— 摘要一条约束比删掉它还危险。
+
+**失效模式**：
+- 四段是固定枚举，跨域混合主题（比如"内核 + adb"）会挤在一段里。
+- 没有并发控制之外的版本管理：`writeShard` 是全量重写，两次并发写会互相覆盖（`withLock` 只保护单次写，不保护读-改-写窗口）。
+
+---
+
+### 2.5 主动联想器
+
+**触发条件**：每次写锚点、每次写知识库条目、每次关假设。
+
+**强制动作**：
+1. 写锚点缺 `links` → 拒绝，并**回传候选关联**（按 `associationScore` 算出的 top 5，附命中信号与分数）。候选为空时明确说"候选关联：无 —— 自己挑一条最相关的旧 id"，而不是放过。
+2. `associationScore` = trigger 0.55 + domain 0.25 + token Jaccard 0.2，**要求 ≥2 个信号才算 related** —— 单一信号太容易假阳性。
+3. 新事实落地时要求回答"和哪两条旧锚点冲突或互补"：实现方式是"必须给出 links 且必须已存在"，冲突/互补的语义判断仍由模型给出（写进 `fact` 或 `falsify`）。
+
+**失效模式**：
+- 关联是**结构性强制**（必须有边），不是**语义性验证**（边是否成立）。模型可以填一条毫无关系的旧 id 过关。缓解：`recall` 会显示 `_why`，但闸门不会复核。
+- 冲突检测没有自动实现。与旧锚点矛盾的判断只体现在 `gateLevel` 的 `conflicts-with-anchor` 条件（需要模型自报），没有做锚点间的语义比对。
+
+---
+
+### 2.6 工具自发现
+
+**诚实前提（实测）**：宿主的 `ctx.tools` 只暴露 `register / guard / checkGuards / restrict`，**没有确认存在枚举接口**。所以本模块不假装能"枚举注册表"。
+
+**三条真实信号**：
+1. **被动观测**：`tools/pre-execute` 记调用与参数形态，`tools/result` 记结果与失败模式 → `tools.json` 每工具 `calls / ok / fail / outcomes / argShapes / failureModes / successRate / verdict`。
+2. **主动探测**：`autonomy_scan action=probe` 只读 ownKeys，有 `list/entries/keys/all/values` 就报告，没有就如实写"不可枚举（可见方法：…）"。
+3. **读能力清单**（`catalog.learnFromResult`）：宿主不给我们枚举接口，但**答案就写在工具输出里** —— `toolbox action=catalog` 列外部工具与安装状态，`skill_catalog` 列 skill，MCP 工具名带 `mcp__server__tool` 命名空间。被动解析这些输出，等于让宿主自己告诉我们有什么。落盘 `tools.json` 的 `discovered = { mcp[], skill[], tool[], updatedAt }`，`autonomy_scan status/diff` 与面板都展示。
+
+**第 3 条必须带来源白名单**：只解析 `toolbox` / `skill_catalog` / `skill` 三个工具的输出。别的输出里满是反引号包起来的标识符（代码、路径、变量名），把它们当工具名登记进来，`tools.json` 就成了一座垃圾场 —— 比没有清单更糟，因为没有地方告诉你哪些是真的。
+
+**判定规则**：`calls ≥ 3 && ok === 0` → `suspect-unusable（≥3 次全失败：可能是环境限制，不是能力不存在）`；有成功有失败 → `flaky`；有成功 → `usable`。
+
+**能力增量**：`tools/change` 事件 + `diffCapabilities` 的 `fresh / flipped` + `learnFromResult` 返回的新增名单 —— 回答"这轮新出现了什么、什么状态翻转了"。
+
+**失效模式**：
+- 观测与闸门曾经耦合（`observeToolCall` 写在 `if (!config.gateEnabled) return` 之后），关闸门就连统计一起关掉。**已修**：观测移到最前，与拦截解耦（`lib/index.js:186-196`）。
+- 没有"安装新工具"的能力 —— 只发现、不集成。集成需要 toolbox / plugin_manager，属于模型的动作，不是插件能替它做的。
+- 参数形态只记 key 集合，不记值。所以"同一工具不同参数导致成功/失败"只能靠 `failureModes` 的文本间接看出来。
+- 清单解析是**正则启发式**：`skill` 与 `tool` 两个模式只能认小写名（`[a-z][a-z0-9._-]`）。好处是天然排除 `useState` 这类驼峰代码标识符；坏处是会漏掉合法但带大写的工具名。宁可漏，不可脏 —— 漏了下一次调用会被 `observeToolCall` 补上，脏了没有东西能清理。
+- 只在**读到清单**时才知道有什么。宿主新装一个工具而没人跑过 `toolbox action=catalog`，本插件不会知道。这一条无法靠插件解决：`tools/change` 事件只告诉我们"注册表变了"，不告诉内容。
+
+---
+
+### 2.7 永不停止驱动器
+
+**能力边界（必须写在前面）**：宿主**没有**"turn 结束后自动续跑"的钩子 —— 这是**穷举**得出的，不是"我没找到"。方法可复现：正则扫全部已装插件，聚合出 36 个真实钩子名，`agent/continue`、`agent/resume`、`agent/turn-start`、`turn/start`、`autoContinue`、`agent/auto-continue`、`agent/turn-continue` **全部零命中**；唯一相关的 `agent/turn-stopping`（`dsh-mnemon/lib/index.js:13603`）是单参、不调 `next()`、返回值被丢弃的事件型通知，`finishTurn` 里只起后台 review job，不开新 turn。`turn/end` 只存在于 session 事件流（`dsh-mnemon/lib/index.js:15062`），是通知不是 waterfall。要真做到必须改宿主，不是写插件。所以"永不停止"只能落成三件事：
+
+1. **目标栈落盘**（`objectives.jsonl`）：`autonomy_goal set/update`。`blocked` 必须给 ≥12 字符理由 —— 允许停，但必须说明为什么停。
+2. **进度节拍注入**（`reportEvery`，默认 25 次工具调用）：`agent/pre-step` 注入一条 ≤6 行的进度要求 + "汇报是插入不是替代，汇报完立刻继续"。
+3. **停滞检测**（`stallAfter`，默认 20）：连续只读调用无写入产出 → 判定停滞，注入里点名"连续 N 次只读、无产出，是卡住还是在取证？"（对应事故 5：把等待当阻塞）。
+
+**失效模式（结构性）**：
+- 模型仍然可以在不违反任何闸门的情况下结束回合。插件只能让"结束"留下痕迹（目标是 active、节拍未汇报），不能阻止。
+- 停滞检测只看"只读 vs 写"比例，无法识别"在推进但一直在读"的合法工作（比如大规模代码审查）。
+- 若把 `reportEvery` 设成 0，节拍就没了，只剩目标栈和停滞检测。
+
+---
+
+### 2.8 上下文经济学
+
+**KPI 定义（关键）**：`fidelity = 不可压条目中被锚点覆盖的比例`。**不是 token 用量。**
+判定标准是"删了之后还能不能重建这条推理"。
+
+**不可压判定（`pinReasons`，7 类）**：`0x` 地址/十六进制、errno 集合、`offset/vaddr/cred/addr` 等词、`constraint/invariant/must/禁止/不得/必须`、带标签的数值（`offset: 0x8`）、单位数值（`3.2ms` …）、失败原文。
+**可压**：可重跑的输出（`ls`、`git status`）、无 pin 的长文本。
+
+**落盘**：`hypotheses.jsonl` 登记待覆盖条目（同 `callId` 只登记一次）；写锚点时 `markCovered` 用 `sourceCallId` 覆盖；`kb/PINNED.md` 是导出给压缩器的清单。
+
+**踩坑与修法**（都在代码注释里）：
+- `PIN_PATTERNS` 原含 `/\b必须\b/`：`\b` 基于 `\w`=`[A-Za-z0-9_]`，中文不是 word char ⇒ `必须\b` **在中文句子里永不匹配**，整个中文约束分支静默失效。已改成中文词不带 `\b`。
+- 原含裸 `/\d{4,}/`：会命中 `ls` 输出的 `4096`，把 KPI 稀释成噪声。已改成带标签数值。
+- `loadKpi` 原为 `readJson(kpiFile) ?? computeKpi()` ⇒ `kpi.json` 变永久缓存，写锚点后 covered 变了但面板仍显示 0。**已改成永远重算** —— 一个会撒谎的 KPI 比没有 KPI 更糟。
+
+**抗压缩补偿通道（2026-11-28 新增）**：接管压缩器做不到（见 §3），但可以用等价手段达成目标 ——
+`agent/pre-step` 每轮开头从磁盘重新注入一次不可压清单（`form: "pinned"`）。真源三处：
+kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses.jsonl` 里
+`coveredBy === null` 的条目。最后这一类最重要：内容重要但还没落成锚点，一旦被压缩就再也找不回来
+—— 事故 6 失守的正是这一步。这条通道**不依赖对话历史**：模型丢掉的东西，只要磁盘上还有，
+下一轮第一步就会重新出现。注入上限 6 行，防它自己变成噪声。
+
+**失败证据永远不可重跑**：`captureResult` 的 `reversible` 只在 `outcome === OK` 时给 true。
+失败输出证明的是「当时失败了」这个历史事实；重跑得到的是另一条新事实，拿它替代原始证据
+等于把失败原因从历史里抹掉。
+
+**读出来的文本不算推理（2026-11-29，第 8 轮审查）**：真机上 580 条「不可压」里一大半是
+`read` 读 `design.md` 读出来的行号与表格，保真度永远是 0% —— 这个指标就失去了意义。
+事故 6 想保护的是**推理的中间结果**（反编译出的偏移、实测的时序、当时的失败原文），
+不是被读到的文本本身：文件还在原处，随时能重读。所以 `compressible()` 多一个 `textLike` 入参：
+成功的读取一律判可压（`rebuildable-text`）；**失败优先** —— 读取失败的证据（「当时没读到」）
+重跑得不到，仍然不可压。豁免只给成功的读取。判据与 `judge.js` 的 `isTextLike(execution)` 共用一份
+（`TEXT_ONLY_TOOLS` + 查询形态 shell），避免两处对「什么是读」给不同答案。
+
+---
+
+### 2.9 三种观察通道：工具 / 命令行 / 内嵌面板
+
+同一个状态目录有四个读者，各有各的用处，**没有一个是多余的**：
+
+| 通道 | 谁用 | 依赖 | 能做什么 | 不能做什么 |
+|---|---|---|---|---|
+| `autonomy_*` 工具（8 个） | 模型 | 宿主活着 + 工具注册成功 | 读写全部状态：写锚点、关假设、登记目标、判保真度 | 宿主没起来时完全不可用；注册失败时更糟（闸门会降级但工具全灭） |
+| `node bin/autonomy.mjs`（12 个命令） | 人和脚本 | 只要能跑 node | 只读全部状态 + `resolve` 关假设 + `install`/`verify-host`/`panel` | 不经过模型，所以模型看不见它读出来的东西 |
+| `GET /dsh-autonomy/api/state`（JSON） | 任何 HTTP 客户端 | 宿主 webServer 活着 | 全量结构化状态（含 `registration`、`unresolvedL2`、`tools`） | 宿主 web 有鉴权，401 前置在路由匹配之前 —— **裸 curl 探不出它存不存在**（A-DSH33） |
+| 内嵌控制台（客户端 bundle，显示名「智囊」） | 人在 GUI 里看 | 宿主重启 + browser 侧加载成功 | 左侧栏小图标点开 → 完整页（概览六卡 + 五个折叠分区 + 来源）；本插件详情页也有只读状态卡；5 秒自动刷新 | 只读；不给按钮；绑定侧栏/详情页生命周期 |
+
+**为什么一开始只做了 HTTP 面板**：客户端 bundle 的契约（`window.__ModuleLoader__.load` 载荷形状、`ctx.slots.inject` + `ctx.slots.register` 的签名、组件拿到的 `props` 内容）整机一开始只有一个可对照样本 —— `dsh-ops`。把一个"看得见状态"的东西押在只有单一未验证样本的契约上，正是这个插件存在的理由要拦的那类判断。所以先用零依赖路径把状态摆出来，等拿到一次真宿主注册结果（`registration.json` 的 `ok` 列出 8 个工具）之后，再按实证样本写客户端。2026-11-29 又从已安装的 `dsh-free-search/lib/client.js` 读到第二个样本（`sidebar.panellist` 的 `label: () => panelLabel()` + `main` 完整页注册），侧栏两槽才据此落地——不再是单一样本押注。
+
+**内嵌控制台（`lib/client.js`）的实现事实**（侧栏两槽取自 `dsh-free-search/lib/client.js`，详情卡取自 `dsh-ops/lib/client.js`，都是读源码实证，不是猜的）：
+
+- 载荷形状：`window.__ModuleLoader__.load({ id: "dsh-autonomy", factory: (require) => { const modules = {...}; ... return load("client/index.js"); } })`。factory 内部自带模块表与 `load()`（走 `entry.imports` 映射，未命中才交给外部 `require`）。
+- 入口模块就是浏览器侧的 Cordis 插件：`exports.name = "dsh-autonomy-panel"`、`exports.inject = ["slots"]`；`apply(ctx)` 用生成器注册三槽：
+  - `sidebar.panellist`：`order: 30`、`label: () => "智囊"`（**label 必须是函数**，传字符串会让宿主整份菜单构建失败——`dsh-free-search` 在 ui-commands 上踩过 `TypeError: contribution.description is not a function`），组件是 18×18 小灯泡 SVG（`currentColor` 描边）。
+  - `main`：`key` 为包名，组件 `AutonomyPage` 是完整页（页头徽章 → 六张概览卡 → 五个 `<details>` 折叠分区 → 来源页脚）。折叠用原生 details 而非按钮，守住「只读，不给按钮」。
+  - `plugins.detail.section`：`id: "dsh-autonomy.status"`、`order: 60`（dsh-ops 的诊断卡是 50，不抢在它前面）。
+- **包名守卫**：详情卡第一行 `if (subject?.pkg?.name !== "dsh-autonomy") return null`。这条不是防御性编程，是 dsh-ops 源码注释里记的踩坑："the slot is mounted for every detail page, so matching on the subject kind alone painted the card on other plugins"。侧栏页与详情卡共用 `derive()` 抽出的同一份数字（A-DSH98，一个系统对同一问题只一个答案）。
+- 数据来源走**同源 `fetch`**，不走 `ctx.get("remote.<ns>")`：那套远程服务的时序陷阱在 dsh-ops 里用三种写法绕了三次（`$mount` 一次、注释两次），我没有第二个样本来确认它在我的场景里怎么表现。同源 HTTP 是浏览器最普通的能力，失败会被如实显示。
+- 三态显示：`loading` / `ready` / `failed`。HTTP 非 2xx、网络异常、以及服务端把"读不到"写成 `{error}` 的 200 响应，全部归 `failed` —— **不许把半份数据当全份**。
+- 未知数字渲染成 `—` 而不是 `0`。0 是一个断言，没读到就没资格下。
+- 无外链 CSS/JS、无构建工具（手写 `React.createElement`，不用 JSX），确保离线可用且不引入工具链依赖。
+
+**怎么测的**（`test/client.test.mjs`，13 条）：载荷本质是普通函数，`new Function("window", src)` 就能执行并接住 payload；桩 React（`createElement` 收树、`useState` 收 setter、`useEffect` 立即执行）驱动组件；假 slots 服务驱动 generator 跑 `apply()`。于是可以在没有浏览器的情况下断言：注册了哪三槽（侧栏 / main / 详情卡）、侧栏 `label` 是函数且返回「智囊」、main 页 key 为包名、别人插件页是否返回 null、`fetch` 打到哪个 URL 带什么参数、HTTP 500 与 `{error}` 200 是否都进 `failed`、未知指标是否渲染成破折号。
+
+> 踩到的坑：组件 `useEffect` 里 `setInterval` 轮询，桩 `useEffect` 直接执行 `fn()` 而没人调 cleanup → `node --test` 挂死 120 秒（转到后台任务才看见）。修法是在执行 `fn` 的这段时间里把 `setInterval`/`clearInterval` 换成空壳，`fn` 返回后再换回来。
+
+**失效模式**：
+- 客户端契约来自两个已安装插件的源码（`dsh-ops` 详情卡 + `dsh-free-search` 侧栏两槽），仍**未经真机渲染验证**。如果宿主升级后改了 `props` 形状或槽位名，桩测试仍会通过（它测的是我自己的逻辑），真机渲染会失败 —— 只能靠重启后看界面。这是本模块最实在的风险，写在 §7。
+- `dsh.client.inject` 列表是照抄 dsh-ops 的五个基础包，我没有独立验证每个包在这个 profile 里都存在。
+- 面板只读。所有写操作仍然必须经过工具或 CLI —— 按钮一旦点错就能改掉闸门状态，而这个插件的历史上已经有一次"它自己把工作区锁死"的事故。
+
+**失效模式（2.8 上下文经济学）**：
+- 覆盖判定是"callId 命中 或 pin 交集"，很粗。一条锚点覆盖一条条目就算 covered，不检查锚点是否真的承接了该推理。
+- 只统计"不可压条目"，不统计"可压但压错了"的情况（比如把一个可重跑命令的**退出码**压掉）。退出码在 `head` 里，属于部分兜住。
+- 没有接入宿主压缩器。`billion-context` 用 `internal/config` 关掉了宿主压缩；本插件**没有**接管压缩，只提供判定、清单与每步重注入。真正的接管需要实现压缩器（下一步）。
+
+---
+
+### 2.10 有界增长（第三次审计新增）
+
+**问题**：`.state` 实测 487 KB —— `gates.jsonl` 165,823 B / `hypotheses.jsonl` 137,505 B /
+`pending.jsonl` 135,769 B / `events.jsonl` 30,430 B。全是只增不删的追加日志，
+而 `readJsonl` 每次读整个文件。一个「永不停止」的插件如果日志无界，跑几个月就会把磁盘和内存一起吃光。
+
+**机制**：
+
+| 文件 | 策略 | 阈值 |
+|---|---|---|
+| `gates.jsonl` | `rotateJsonl` 轮转 | 最近 4000 行，前段进 `.archive.jsonl` |
+| `events.jsonl` | `rotateJsonl` 轮转 | 最近 1500 行 |
+| `hypotheses.jsonl` | `rotateJsonl` 轮转 | 最近 4000 行 |
+| `pending.jsonl` | `compactPending` 归档**已关闭**条目 | 最近 200 条已关闭；**open 一条不动** |
+
+触发点：`injectReminders` 每次 pre-step 检查一次，5 分钟节流（维护不在热路径上）。
+
+**不变式**：归档 + 主文件 = 原始行数。s8 段 1 直接断言这一条 —— 少一行就是静默丢数据。
+
+**失效模式**：
+
+- 归档文件自己无界增长 —— 目前只保证主文件有界，归档是「冷存储」，靠人/外部工具清理。
+- `compactPending` 依赖 `status !== "open"` —— 如果将来加了新状态（如 `deferred`），会被当已关闭归档。
+- 5 分钟节流意味着密集调用期间 `.state` 仍会短时膨胀（这是刻意的：维护不能抢热路径）。
+
+## 3. 能力边界（诚实清单）
+
+措辞纪律（AGENTS.md 第十四原则）：下表区分三种陈述 —— **已证明不可能**（有穷举证据）/ **暂未找到方法**（有尝试记录）/ **未尝试**。不要把第二种写成第一种。
+
+| 想做的事 | 能做到吗 | 依据 |
+|---|---|---|
+| 拦住推进型工具 | ✅ 硬拦（cancel） | `tools/pre-execute` waterfall 返回值即决定 |
+| 每步前给模型塞提醒 | ✅ | `agent/pre-step` 返回 `{kind:"enter", messages:[...decision.messages, msg]}` |
+| 事后捕获异常结果 | ✅（但只能观测，不能改写结果） | `tools/result` 是事件，非 waterfall；`tools/post-execute` 虽然是 waterfall 但也只有 5 处注册且语义未确认 |
+| **阻止 turn 结束 / turn 结束后自动继续** | ❌ **已证明不存在**（穷举证据） | 用正则 `(?:ctx\|sctx\|tctx\|wctx)\.(?:on\|waterfall\|emit\|bail\|parallel\|serial)\("([a-z0-9-]+/[a-z0-9/_-]+)"` 扫全部已装插件，聚合出 36 个真实钩子名；`agent/continue`、`agent/resume`、`agent/turn-start`、`turn/start`、`autoContinue`、`agent/auto-continue`、`agent/turn-continue` **全部零命中**。唯一相关的 `agent/turn-stopping`（`dsh-mnemon/lib/index.js:13603`）是**单参、不调 `next()`、返回值被丢弃**的事件型通知，`finishTurn` 里只做 `setTimeout` 的后台 review job，不开新 turn。要真做到必须改宿主，不是写插件 |
+| 枚举宿主的工具注册表 | ❓ 未确认（不是"做不到"） | `ctx.tools` 只暴露 `register/guard/checkGuards/restrict` 四个方法；`autonomy_scan probe` 在真宿主上跑 `ownKeys` 探测并**如实报告 ok:false**，不假装 |
+| 接管上下文压缩 | ❌ 本插件不接管，且**不该**接管 | 本机压缩**已被 `billion-context` 接管**：`billion-context/dsh.bundle.patch.yml:26-28` 给宿主 `compaction-basic` 下 `auto: false`，`:21-25` 另起 `bili-compaction-gate`，`:32-39` 给四个 preset 注入 `biliBasicCompactionPolicy`。再加一个压缩器会互相拆台 |
+| 即使上下文被压，关键约束仍在 | ✅（等价效果，非接管） | 每轮开头从磁盘重注入 `form:"pinned"`，不依赖对话历史。这是**补偿**不是**接管**：补偿是删了再补，接管是不许删 |
+| 修改系统提示（静态） | ✅ | `systemPrompt.section`，order 10260 |
+| 额外 UI：HTTP API | ✅ | `webServer` 路由 `/dsh-autonomy/api/state`（JSON）与 `/dsh-autonomy/api/panel`（HTML）。裸 curl 会 401（鉴权前置在路由匹配之前），**不能作为"存不存在"的证据**（A-DSH33） |
+| 额外 UI：内嵌进客户端界面 | ✅（契约取自 dsh-ops 实证，真机渲染待重启确认） | 客户端 bundle：`lib/client.js` 用 `window.__ModuleLoader__.load` 载荷 + `ctx.slots.inject("plugins.detail.section")`，在插件详情页挂一张只读状态卡，`order: 60`。组件必须按 `subject.pkg.name` 守卫（A-DSH66） |
+
+**压缩阈值的真实机制**（来自 `billion-context/docs/configuration.md`，本机版本 0.1.216）：
+
+| 配置项 | 默认 | 含义 | 行 |
+|---|---|---|---|
+| `compress.maxContextLimit` | `"75%"` | 超窗口比例即**立即**强制压缩，绕过 growth gate | 283 |
+| `compress.emergencyThresholdPercent` | `"95%"` | 应急档，允许截断超大 tool 输出 | 284 |
+| 增长型 auto-fold 的触发 | **超出目标预算 ≥4096 tokens** | 不是"过阈值就压"，是**收益门控**（`benefit-gated #3444`） | 1410 |
+
+→ 对本插件的含义：**如果将来要接管压缩，触发条件不该用百分比，而该用"超出目标预算的绝对 token 数"** —— 百分比在窗口变化时行为不稳定，`4096` 是 billion-context 的实现常量而非普适常数。
+
+---
+
+## 4. 验证：三个故意造的失败场景 + 两个覆盖缺口 + 一条语言层闸门 + 一次真实事故回归 + 一次有界增长审计
+
+`npm run verify` → `node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node test/smoke-installed.mjs`。
+
+八个场景共 **279 条断言**（37 / 35 / 38 / 51 / 19 / 21 / **52** / 32）、CLI **15 条**、客户端面板 **13 条**（新增三槽 / 侧栏 label 函数 / main 页）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条** —— 合计 **453 条断言**；`npm run verify` 共 **13 步**（末尾 `api-report --check` 校验 92 个导出的签名表与源码一致），全部通过，退出码 0（2026-11-29 07:40，侧栏三槽改造后重跑）。
+
+| 场景 | 复刻的事故 | 断言数 | 关键断言 |
+|---|---|---|---|
+| `s1-false-fact.mjs` | 把全 0 输出当成"内核拒绝了" | 37 | 全 0 → `H-001/all-zero`；**不可逆调用被 cancel**；**普通写文件必须放行**（真宿主死锁的反面对照）；**同工具换样本仍放行**；`read` 与 `autonomy_state` 始终放行；证据 <12 字符拒绝；pre-step 注入 structure 合法且同 turn 不重复注入；上游 cancel 不被覆盖；**「不可压缩约束」由磁盘重注入**；**失败证据登记为不可重跑**；**`value` 包装与标量返回值仍被正确分类** |
+| `s2-one-failure.mjs` | 只试两条通道就判死 | 35 | 软闸门允许换样本；同指纹聚合 `occurrences` 累加；**重试豁免不覆盖不可逆**；`maxOpen` 达成后硬拦；`autonomy_anchor` 硬拦期仍可用；links 指向不存在 id 被拒；**verified 缺 evidence 被拒**；`fastboot` 三次全失败 → `suspect-unusable` 且文案含"这里用不了"；**能力清单发现**（`toolbox` 输出 → `jadx` / `mcp__windows__Screenshot`）+ **来源白名单的负对照**（同一段噪声从 `read` 出来不登记，从 `toolbox` 出来必须登记）|
+| `s3-compression.mjs` | 压缩丢掉两笔 store 的顺序约束 | 38 | 含 offset + 顺序约束 → 不可压 `carries-numbers-or-constraints`；失败证据不可压；KPI 只报保真度不报 token；写锚点后 covered/fidelity 上升；`PINNED.md` 落盘；知识库拒绝不存在的 anchorId；**不传 outcome 时自动判结果类别**（`all-zero`）；**判级真的接上**（`conflictsWithBelief` → L2 `conflicts-with-anchor`、`command` 含 `dd of=/dev/mem` → L2 `irreversible`、L0 说「不必留证据」）|
+| `s4-goal-and-panel.mjs` | **不是事故，是覆盖缺口**：模块 7 的主接口零断言 | 51 | 目标 title <4 字符被拒且**不抛异常**（返回可读文本）；blocked 缺原因/原因短于 12 字符都拒；非法 status 拒；done 后仍可追溯；**走满 `reportEvery` 步数后 pre-step 注入 `form=progress`**；注入后计数器清零（不每步都催）；走满下一轮会重新催；`maxInjectPerStep=1` 时只注入 1 条；**webServer 路由真的被注册**且 handler 返回六段数据；**无 webServer 时静默降级不记 error**；**`registration` 字段存在且无注册失败时 `ok.length === 8`**；**删掉 `registration.json` 后重新调 handler → `registration === null`**（不知道 ≠ 是零）；**HTML 控制台路由**（>2000 字符、`text/html; charset=utf-8`、`no-store`、完整文档、只读无写按钮、带 `setInterval` 与错误条容器）；**系统提示 section 无状态**（写入目标后 section 文本不变，动态内容一律走 pre-step 注入，A-DSH49）|
+| `s5-negative-claim.mjs` | **事故 1 的语言层本身**：把「我没找到方法」写成「这条路不成立」 | 19 | 检测器认出「不成立」/事故原话「无法复用」/`not possible`；**不把「暂未找到方法」当成否定性断言**；「vendor 的 .so 无法复用」+evidence 但无 samples → 拒绝，文案含「第二十原则」「EDQUOT」「暂未找到方法」；**2 条样本仍拒且提示「还差 1 条」**；样本条目 <6 字符拒；3 条样本写入成功且 `record.samples.length === 3`、`negativeClaim === true`；**诚实措辞（暂未找到方法）无需样本即可写入**；肯定性断言带 samples 也合法 |
+| `s6-l2-evidence.mjs` | **模块 2 的最后一环缺调用点**：`gateLevel()` 写好了但没人调 | 21 | 不可逆操作**不被拦**（该做）；判级记录 `level=L2` / `reasons` 含 `irreversible` / `evidenceRef=null`；`unresolvedL2` 查得出欠账；面板与 `pre-step` 都把它摆到眼前（文案含「不是「不许做」」）；带 `sourceCallId` 写锚点会回显销账；销账后欠账归零、面板不再显示；**重复销账幂等**；普通读操作不留账；`gates.jsonl` 有坏行时统计仍工作；**临时目录在包内 `.test-tmp/`（AGENTS.md 第二十四条）** |
+| `s7-gate-livelock.mjs` | **插件自己制造的事故**：装进真 profile 后把自己和整个会话锁死（见 §0.1） | 52 | F1 自己拦下的调用**不产生新假设**（`1 → 1`）；F7 `read` 不存在的文件不建假设但留 `probe-miss` 痕迹，写入类报 ENOENT 仍是失败；F8 `read` 读到源码里的 `Unexpected token` 不判可疑，同一段文字从 `pwsh` 出来必须判可疑（负对照的负对照）；**F8b/F8c 查询类 shell**（`Get-Content` / `Select-String` / `Test-Path`）的输出是数据、ENOENT 算探测，带写入重定向的命令仍扫词；**F8d 自报告命令**（`npm run verify` 退出码 0）不判可疑，但普通 `node build/check.mjs` 输出同样文字仍判可疑；F3 `maxOpen=2` 时 open 恰好 2 条、超出记 `suppressed`；F9 A 会话的假设不拦 B 会话、但仍拦 A 自己的不可逆操作、B 的上下文里不出现 A 的假设；**F9 回执与视图**：关闭本会话唯一假设后回执说「本会话已放行」+「另有 1 条来自其他会话」而不是拿全量数字吓唬人；`autonomy_state` 默认只报本会话（标题写明）、点出别处还有几条、给出 `scope=all` 入口，本会话列表里不混入别会话那条，`scope=all` 看得到它且两种视图条数差正好是那 1 条；F4 hard 之后 `acp_status`/`skill`/`skill_catalog`/`toolbox`/`read`/`grep` 全部放行、重复同一工具仍拦、换路径放行；F6/F5 8 个工具全注册失败时闸门自动降级为不拦 + error 级日志 + 注入「闸门已降级」；**有未决假设时 `edit` 放行**（真宿主里正是它被锁死，导致连修复都做不了）；**F14 `ABORTED_BEFORE_DISPATCH` 不产生假设**（调用根本没派发出去，证明不了能力不存在，而且它会自我喂养）+ 留下 `external-abort` 痕迹 + **对照：真实失败仍然记假设**（豁免只针对外部中断）|
+| `s8-bounded-growth.mjs` | **第三次覆盖审计的产物**：不看「拦得住吗」，看「跑久了会不会烂」 | 32 | `rotateJsonl` 主文件只留最近 keep 行、**归档 + 主文件 = 原始行数（一条都没丢）**、保留的是最近而非最早、未达阈值一动不动；`compactPending` **open 一条都没丢**（静默丢一条 open = 悄悄放行一次）、只留最近 keepClosed 条已关闭、归档后 `loadPending` 仍看得见 open；`recentFailures` 接线（`autonomy_scan tool=pwsh` 输出「## pwsh 最近 1 次失败原文」+ 原始错误）；`COMPRESSION_POLICY` 单一真源（工具输出的政策与常量逐行一致）；`consistency` 接线（两条同域锚点触发词重叠 → 面板报「可能冲突」并点名 `A-001`/`A-002`）；**`verify-host` 不再把 catalog 元信息当工具**（`version`/`builtAt`/`probe`/`entries`/`knownNames` 全部不出现，只留 `entries` 里的真工具）；**四个配置键终于有断言**：`stallAfter=2` 时第 3 次只读就报停滞（原来 `Math.max(10,…)` 把 2 静默抬成 10）、`stallAfter` 默认 20 时 3 次不算停滞、`injectEnabled=false` 一个提醒都不注入但假设照样建、`audit=false` 不写 `gates.jsonl`、`allowFirstAnchorWithoutLinks=false` 时首锚点无 links 也被拒 |
+
+`s4` 是覆盖审计的产物：grep 全仓库发现 `autonomy_goal` 与 `webServer` 在测试里出现 **0 次**。「永不停止驱动器」的唯一接口从没被测过 —— 一个模块有零条断言，它不是"实现了"，是"写了"。写 s4 的过程中它立刻抓到一个真缺陷：`reportEvery=3` 被 `Math.max(5, …)` 静默抬到 5（配置写了但不生效，且没有任何地方告诉你）→ 已改为精确执行。
+
+`s5` 补的是前四个场景够不到的一层：**s1/s2/s3 都在拦工具输出，而事故 1 发生在模型的结论措辞里**。工具输出分类（judge.js）看不见「这条路不成立」这句话，所以闸门必须落在锚点落盘的硬校验里。首跑 18/19，唯一失败是我自己的断言写错了（写了一处「只有 2 条」，实际文案是「当前 2 条」）；顺带发现拒绝文案虽然报了当前条数，却没算「还差几条」，已补。
+
+`s6` 是第二次覆盖审计的产物，抓法比第一次更狠：不是 grep 测试文件，而是 grep **调用点**。`gateLevel` 在 `lib/index.js:31` 被 import，然后整个仓库再没有任何一行调用它 —— 判级函数整整一个版本都是装饰。同理查出 `associationsFor` 也零调用。修法不是删函数，是把它接到 `captureResult` 里，并补上"欠账 → 摆到眼前 → 补上 → 销账"的闭环。
+
+同一次审计还翻出另一个零调用者：`classifyResult` 与 `gateLevel` 在 `lib/tools.js` 里也只剩 import 行。这次没有删，而是**接上更自然的位置** —— `autonomy_context action=judge`。既然模型会拿一段文字问"这个能压吗"，那它同样会问"这段结论算几级"，两个判定本来就该在同一处给出：不传 `outcome` 就自动判（`all-zero` / `empty` / `suspicious-clean`），并顺带报判级（传 `conflictsWithBelief` 或 `command` 含 `dd ... of=/dev/mem` 就是 L2）。s3 因此从 30 条增到 38 条断言。
+
+**这条教训值得单独记**：一个函数"零调用"有两种命运 —— 该删的（死代码）与该接的（写好了但忘了接）。区分办法是问"这个能力有人需要吗"。`gateLevel` 与 `classifyResult` 都有人需要，只是接线点不在我最初想的那个文件里。
+
+**空断言（本轮第二次踩，值得记）**：给能力清单发现写负对照时，我用 `useState` / `useCallback` 当"不该被登记"的样本 —— 断言通过了。但通过的原因是**正则本身只认小写**（`[a-z][a-z0-9._-]`），跟来源白名单毫无关系。也就是说那段断言什么也没测：把白名单整个删掉它照样通过。修法是把噪声换成全小写的 `usestate` / `usememo`，并加一条**负对照的负对照** —— 同一段噪声文本如果来自 `toolbox`，必须被解析出来（实测 `["skill:usememo","tool:usestate"]`）。只有后者成立，前者才能证明"是白名单拦住了它"。
+
+这条规则可以推广：**任何"不该发生 X"的断言，都要配一条"同样的输入在该发生的地方确实发生了"。** 否则你测的可能是另一个更早生效的过滤器。
+
+另有 `test/smoke-installed.mjs`：用**真 profile 的模块解析**（`createRequire(profile/package.json)`）加载插件，验证 `export const name`、8 个工具、3 条钩子、bundle patch 行、profile 注册表。**20 条断言**全绿。
+这一步抓到了一个本地测试永远抓不到的缺陷：插件**没有导出 `name`**（本地相对路径 import 也能 apply，所以一直没暴露）。
+
+它后来又多了七条**形状**断言（`output.schema` + `output.render` 可调用、`parameters.type === "object"` 且有 `properties`、工具名符合宿主命名规则、`description` 不空、`execute` 是函数、`render({}, "hello")` 返回 `[{type:"text",text:"hello"}]`、`render({}, null)` 返回空串而不是 `"null"`）。理由就是上面那条 F10 —— **假 ctx 的 `register` 是恒等收集，什么都不校验**，所以"宿主会拒收什么"这件事必须由测试自己补上，不能指望替身。严格化之后仍然全绿，说明修复在模块层是对的；宿主是否真的接受，只能等重启后用 `.state/registration.json` 判。
+
+### 4.1 真宿主加载状态（决定性证据，不是推断）
+
+`node bin/verify-host.mjs`（`npm run verify-host`）输出：
+
+| 观测 | 值 |
+|---|---|
+| 宿主进程（监听 `DSH_WEB_URL` 端口的 `DeepSeekRuntime.exe`）启动 | **2026-11-28 12:07:50** |
+| profile `package.json` 安装时间 | **2026-11-28 18:47:58** |
+| `steps.json` 的 `count` | 文件不存在（从未 tick） |
+| `<stateDir>/config.json` | 不存在（`ensureLayout()` 从未被宿主执行） |
+
+→ 判定 **`not-loaded-needs-restart`**：宿主进程的插件列表是 12:07 的旧快照，安装发生在 **6 小时 40 分钟之后**，所以这一轮进程**必然**没有加载本插件。这是证明过的事实，不是"可能重启一下就好"的猜测。
+
+**为什么不能用 HTTP 端点探测**：实测 `/dsh-autonomy/api/state`、`/api/definitely-not-a-real-route-xyz`、`/` 三者**全部返回 401** —— 鉴权在路由匹配之前就拦掉了。一个对「路由注册了」与「路由根本不存在」给出**相同输出**的观测，没有分辨力，不能当证据（教训已锚点化为 A-DSH33）。
+
+**重启之后：加载成功，然后立刻出事。** 用户重启后，`.state/steps.json` 变成 `{"count":28,"sinceReport":23,"lastTool":"read","readonlyStreak":4}` —— `tools/pre-execute` 真被调了 28 次，加载**证实**。同一时间 `.state/gates.jsonl` 涨到 49 行、`hypotheses.jsonl` 涨到 22 条，用户报告其他对话一起报错。完整经过与十个缺陷见 **§0.1**。结论：`verify-host` 的四步清单只证明了"加载"，没有证明"加载后可用"—— 这个区分是补上来的。
+
+**第二轮真宿主观测（2026-11-28 21:13:57 装回修复版）**：装上后本会话立刻收到 `form:hypotheses` 注入（「本会话未决待证伪假设 10 条」+「另有 21 条来自其他会话的假设…不影响本会话的闸门」）⇒ **F9 会话隔离与新增文案在真宿主里确认生效**。随后读盘核对：
+
+| 观测 | 值 | 读出了什么 |
+|---|---|---|
+| `pending.jsonl` | 31 条 `open`，时间全在 `12:14:06–12:30:08Z`（事故那一轮），分属 3 个会话 | 修复版装上之后**新增 0 条** |
+| `gates.jsonl`（修复版之后 12 条） | `allow 10 / level 1 / suppressed 1` | F3（达 `maxOpen` 改记 `suppressed`）与 F4（`open=10` 时 pwsh/write/edit 全 `allow`）同时被证实 |
+| 上述 `allow` 行 | 全部带 `DEGRADED` 标记 | `registrationHealth.failed` 非空 ⇒ **8 个工具一个也没注册上**，F5 从推断升为实测 |
+| 本会话可用工具清单 | 有 `mnemon_*` / `ig5_*`，**没有** `autonomy_*` | 与上一行交叉确认 |
+| `registration.json` | 不存在 | 当前进程跑的还是 21:13 那版代码（21:19/21:21 的修复未加载） |
+
+→ 31 条历史假设已逐条 `abandoned`（附证据「v0.1 闸门自锁造成的假失败」，不删文件 —— 删了就没人知道当初发生过什么），剩余 `open` **0**。
+
+**当前状态（截至 2026-11-28 21:45）**：`dsh-autonomy` 已在 `dsh.profile.bundles` 里并加载运行（`steps.json` 的 `count` 已涨到 125+），闸门因 F10 处于 `DEGRADED` 只观测状态。要让 F10 的修复生效，必须**重启宿主**（改源码 ≠ 改运行中的插件，A-DSH62）。重启后判据只有一条：`.state/registration.json` 里 `ok` 是否列出全部 8 个工具名。
+
+**第三轮：F10 关闭（2026-11-28 22:36 用户完全退出并重启 DeepSeekRuntime）**
+
+| 观测 | 值 | 结论 |
+|---|---|---|
+| 宿主进程启动 | **2026-11-28 22:36:35** | 比全部源文件新（最后一处改动 22:14） |
+| `.state/registration.json` | `{"total":8,"ok":[...8 个工具名],"failed":[]}` | **F10 关闭**：`output.schema + output.render` 就是宿主拒收的全部原因 |
+| `autonomy_state` 工具 | 真的被调用并返回完整面板 | 与上一行交叉确认（`failed: []` 不是自报，是同一个进程里的真实注册结果） |
+| `bin/verify-host.mjs` | `loaded-and-working`，且**不列任何过期源文件** | F11 的 `stale-code-needs-restart` 判定有效（修之前它会把"跑的是旧代码"报成"一切正常"） |
+
+**这次重启同时暴露了 F8 的第四种变体**：会话里挂着 5 条误判假设（H-037–H-041），全部是「内容里的词被当成结果状态」—— 清理脚本自己的输出里列着待清条目名（含 `Permission denied`/`Error:`）、`node -e` 一行式的退出码被当成本体失败、`pwsh` 包着 `grep` 绕过了 `read/grep` 白名单、`compress` 的摘要里记录着历史失败。五条逐条 `refuted` 并写清理由后闸门立刻放行。**这不是回归，是同一个 F8 病灶在四个新位置上现身** —— 判据仍是"这段文字是命令的结果状态，还是命令处理的内容"。
+
+---
+
+## 5. 配置项（`cordis.patch.yml` 或 `<stateDir>/config.json`）
+
+| 键 | 默认 | 含义 |
+|---|---|---|
+| `enabled` | `true` | 总开关 |
+| `stateDir` | `""`（包目录 `.state`） | 状态目录 |
+| `gateEnabled` | `true` | 闸门开关（**不影响观测**）。工具注册失败时会被自动降级为 `false`（F6） |
+| `hardAfter` | `3` | 同类失败累计几次进入 hard（hard 后只拦**重复同一工具**，见 §2.2） |
+| `maxOpen` | `3` | 同时几条未决假设就不再新建（超出记 `gates.suppressed`）；同时构成 hard 判定条件 |
+| `reportEvery` | `25` | 每 N 次工具调用强制一次进度汇报（0=关）。**按配置精确执行**，不再静默抬高下限 |
+| `stallAfter` | `20` | 连续 N 次只读无产出判定停滞 |
+| `injectEnabled` | `true` | 是否在 pre-step 注入提醒 |
+| `maxInjectPerStep` | `2` | 单步最多注入几条 |
+| `allowFirstAnchorWithoutLinks` | `true` | 空库时允许第一条锚点无关联 |
+| `audit` | `true` | 每次闸门判定写 `gates.jsonl` |
+
+`config.json` **优先于** `cordis.patch.yml` —— 否则每次重启都会把用户/面板的开关按回去。
+
+---
+
+## 6. 与外部先例的对照
+
+详见 `work/refs/research/01-selfimprove-papers.md`、`02-memory-architectures.md`、`03-context-engineering.md`。要点：
+
+| 先例 | 被采用的机制 | 差异（为什么不能照抄） |
+|---|---|---|
+| Reflexion | 只在失败时写反思；滑动窗口保留最近 3 条 | 它是"再多问模型一次"；本插件不调模型，改为"强制生成可证伪假设 + 闸门不许推进" |
+| ExpeL | insight 投票表（+1/−1/归零删除） | 本插件的锚点靠 `merge` 收敛，没有投票；因为没有跨任务的成功信号 |
+| Voyager | 索引键 = 描述 embedding、入库须过 critic | 本机无 embedding/向量库，改用触发词 + 图扩散 |
+| MemGPT/Letta | 分层预算（70% 警告 / 100% flush） | 本插件不做自动驱逐，宁可留滞也不误删（删错的代价不对称） |
+| A-MEM | 写入即建链（对全库 cosine top-k） | 无向量库；A-MEM 就地改写旧笔记且**不留痕迹**，本插件同样就地合并但每次留 `history` 摘要 —— 差别不在「就地」而在「看不看得出来源」 |
+| Zep/Graphiti | bi-temporal 四时间戳、矛盾只关区间不删 | 目前只有 `createdAt/updatedAt`，时间语义是**未实现的短板** |
+| CLAUDE.md / AGENTS.md | 分层 scope、原子条目 | 官方原文：「import 不减 token」；且规则无强制力 —— 所以必须落到 `tools/pre-execute` |
+| Cline Memory Bank | 六文件依赖图、更新四触发 | 文件数太多，本插件压到四段 + JSONL |
+| Aider repo map | PageRank 排序 + token 预算内的骨架 | 本插件压的是"知识条目"不是代码符号，排序用 pin 特征而非 PageRank |
+| LLMLingua | 压缩率-性能曲线、数字/代码是失效点 | 直接支撑"数值/约束一律不压"这条硬边界 |
+| Anthropic agents 指南 | workflow 与 agent 的分界、每步从环境取 ground truth | 本插件明确是 workflow 增强（钩子层），不是 autonomous agent |
+
+---
+
+## 7. 已知缺口（下一步）
+
+1. **接线到压缩器**：没有实现 `compaction` 插件，因此拿不到"哪几段即将被删"这个信号。已用等价补偿顶上：每轮开头从磁盘重注入不可压清单（`form:"pinned"`），模型丢掉的约束会重新出现。差在**主动权** —— 补偿是"删了再补"，接管是"不许删"；前者多花 token，后者不会。
+2. **时间语义**：没有 `t_valid / t_invalid`，锚点被推翻后只能靠 `status` 标记，无法回答"2026-11-27 那天我们以为的真相是什么"。
+3. **冲突自动检测**：`conflicts-with-anchor` 依赖模型自报。
+4. **触发词质量**：没有反馈机制能发现"这条锚点永远没被想起"。
+5. **`renderPinned` 还按全局读**：`hypotheses.jsonl` 里 `coveredBy === null` 的条目跨会话共享，所以 B 会话的上下文里会看到 A 会话的失败噪声。**不拦人**（闸门已按会话隔离），只是噪声。修法与 F9 同形：给 `renderPinned` 传 `sessionId` 并按它过滤。
+6. **`tools/pre-execute` 拿不到"这一步在做什么"**：只能看工具名与参数，所以"推进型 vs 取证型"必须靠固定名单判断。名单外的新工具默认按"推进型"处理（宁可误拦也不误放），这会随着 MCP 工具增多而变吵。
+7. **真宿主长跑未验证**：目前只验证了"加载成功 + 出事 + 修复后 223 条回归"与"修复版装回后 F3/F4/F9 在真宿主生效"。F10（工具注册）的修复**尚未在重启后的宿主里确认** —— 判据是 `.state/registration.json` 的 `ok` 是否列出 8 个工具名。长跑（几小时、跨多个会话）同样没有证据。
+8. **命名混淆未改**：`pending.jsonl`（假设）与 `hypotheses.jsonl`（不可压条目登记）两个名字都像"假设"，我自己第一次统计时就读错了文件（A-DSH60）。改名的成本是破坏性迁移，暂以文档与注释区分；下一次有迁移窗口时应该改。
+9. **`abandoned` 不等于解决**：31 条事故遗留假设被标 `abandoned`，其中没有一条真的被"证伪"或"确认"—— 它们本来就是插件自己的 bug 造出来的。这个状态在语义上是诚实的（我们没有关于那些工具的结论），但它意味着**那 31 条所涉及的工具的真实可用性仍然未知**。

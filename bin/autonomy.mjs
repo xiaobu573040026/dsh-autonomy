@@ -1,0 +1,426 @@
+#!/usr/bin/env node
+/**
+ * dsh-autonomy 命令行入口。
+ *
+ * 存在的理由：面板和工具调用都要经过模型；当宿主没起来、或者你想在终端里
+ * 直接看"现在到底有几条未决假设"时，需要一个不依赖 LLM 的只读入口。
+ *
+ * 所有命令都只读状态目录，唯一例外是 `resolve`（关闭一条假设）。
+ * 不写任何缓存，不猜测：读不到就直说读不到。
+ */
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { loadConfig } from "../lib/index.js";
+import { resolveStateDir, dirSize, at, LAYOUT, readJson } from "../lib/core/store.js";
+import { loadAnchors, consistency, renderAnchorsMarkdown } from "../lib/core/anchors.js";
+import { loadPending, resolveHypothesis } from "../lib/core/gate.js";
+import { loadObjectives, loadSteps, renderDriverState } from "../lib/core/driver.js";
+import { renderKpi } from "../lib/core/economics.js";
+import { renderCatalog, renderDiscovered } from "../lib/core/catalog.js";
+import { renderPinned, listDomains } from "../lib/core/kb.js";
+// 与 HTTP 面板共用同一份快照 —— 两处入口可以有不同排版，不能有不同数字。
+import { buildState } from "../lib/core/state.js";
+import { exportAnchorsMarkdown, importAnchorsFile } from "../lib/core/mdimport.js";
+
+const PACKAGE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+const USAGE = `dsh-autonomy 命令行
+
+用法： node bin/autonomy.mjs <命令> [选项]
+
+命令：
+  status              总览：目标 / 未决假设 / 锚点 / 保真度 / 工具 / 步数（默认）
+  anchors             列出锚点
+  anchors render      输出人读视图（同 kb/ANCHORS.generated.md 的内容）
+  anchors conflicts   可能冲突的锚点对（同域内触发词重叠）—— 与 autonomy_state 同一份数据
+  anchors orphans     孤立锚点（无 links）—— 孤立锚点等于没有锚点
+  pending             列出未决假设（含原始输出片段）
+  import <file.md>    把 Markdown 锚点库（如 work/refs/ANCHORS.md）导入锚点网络
+                      幂等：已存在的 id 跳过；links 指向不存在的条目会被记进报告
+  export <file.md>    把锚点网络导出成同一种 Markdown（可再 import 回来）
+  resolve <id> <verdict> <证据...>
+                      关闭一条假设；verdict 只能是 refuted / confirmed / abandoned
+  kpi                 保真度 KPI
+  tools               工具观测与可用性判定
+  kb                  知识库域与 PINNED 摘要
+  pinned              输出「不许压缩」清单
+  panel               打印只读控制台的地址（宿主 webServer 上的 HTML 页面）
+  dir                 打印状态目录路径与体积
+
+选项：
+  --state <dir>       指定状态目录（默认：config.json → 包目录/.state）
+  --json              机器可读输出
+  --out <file>        把输出写成 UTF-8 文件（Windows 上一定要用它代替 > 重定向：
+                      PowerShell 的 > 会写成 UTF-16LE，下游 JSON.parse 必炸）
+  -h, --help          显示本帮助
+
+退出码：0 正常 / 1 参数或状态错误 / 2 命令不存在
+`;
+
+function parseArgv(argv) {
+  const options = { state: "", json: false, out: "", positional: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--json") options.json = true;
+    else if (arg === "--out") {
+      options.out = argv[i + 1] ?? "";
+      i += 1;
+    } else if (arg.startsWith("--out=")) options.out = arg.slice("--out=".length);
+    else if (arg === "-h" || arg === "--help") options.help = true;
+    else if (arg === "--state") {
+      options.state = argv[i + 1] ?? "";
+      i += 1;
+    } else if (arg.startsWith("--state=")) options.state = arg.slice("--state=".length);
+    else options.positional.push(arg);
+  }
+  return options;
+}
+
+/**
+ * 状态目录解析必须和插件走同一条路径，否则 CLI 看到的是另一个世界。
+ * loadConfig 会读 <stateDir>/config.json，所以先按默认算一次拿到 stateDir，
+ * 再让 loadConfig 覆盖 —— 与 apply() 里的两行完全一致。
+ */
+function stateRootOf(options) {
+  const config = loadConfig(options.state ? { stateDir: options.state } : {});
+  return { config, stateRoot: resolveStateDir({ stateDir: config.stateDir, packageRoot: PACKAGE_ROOT }) };
+}
+
+function pad(text, width) {
+  // 中文按 2 列宽算，否则表格会歪
+  let w = 0;
+  for (const ch of String(text)) w += /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(ch) ? 2 : 1;
+  return String(text) + " ".repeat(Math.max(0, width - w));
+}
+
+function fail(message, code = 1) {
+  process.stderr.write(`${message}\n`);
+  process.exitCode = code;
+}
+
+/**
+ * 输出通道。默认直接写 stdout；给了 --out 就先攒在内存里，结束时一次性写 UTF-8 文件。
+ * 为什么要这一层：PowerShell 的 `>` 重定向会把 UTF-8 重新编码成 UTF-16LE+BOM，
+ * 下游 JSON.parse 直接报 `Unexpected token '\uFFFD'`。CLI 自己写盘就不经过 shell 转码。
+ */
+const outBuffer = [];
+let outFile = "";
+function emit(text) {
+  if (outFile) {
+    outBuffer.push(typeof text === "string" ? text : String(text));
+    return;
+  }
+  process.stdout.write(text);
+}
+
+function flushOut() {
+  if (!outFile) return;
+  const text = outBuffer.join("");
+  try {
+    // 目录不存在时先建：`--out .test-tmp/x.json` 是用户自然会写的路径，
+    // 而 .test-tmp/ 这类目录平时不存在 —— 报 ENOENT 失败是把「目录没建」
+    // 说成「写文件失败」，用户看到的是一次没有线索的工具失败。
+    const absolute = path.resolve(outFile);
+    fs.mkdirSync(path.dirname(absolute), { recursive: true });
+    fs.writeFileSync(absolute, text, "utf8");
+  } catch (error) {
+    process.stderr.write(`写文件失败：${outFile} —— ${error?.message ?? error}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  // 落了盘就不要再把同样一份内容打到控制台；只留一行可核对的事实。
+  process.stdout.write(`已写入 ${outFile}（${text.length} 字符，UTF-8 无 BOM）\n`);
+}
+
+function main() {
+  const options = parseArgv(process.argv.slice(2));
+  if (options.help) {
+    emit(USAGE);
+    return;
+  }
+  const command = options.positional[0] ?? "status";
+  outFile = options.out ? path.resolve(options.out) : "";
+  const { config, stateRoot } = stateRootOf(options);
+
+  switch (command) {
+    case "status": {
+      // 与 /dsh-autonomy/api/state 用**同一份** buildState：两处入口可以有不同排版，
+      // 不能有不同数字。之前 CLI 自己读一遍，于是 ①已关闭目标在 CLI 里消失
+      // （面板传了 includeClosed，CLI 没传）②CLI 完全看不到「8 个工具没注册成功」。
+      const snapshot = buildState(stateRoot, config);
+      const { pending, anchorCount, kpi, registration, unresolvedL2: l2Debts, gateCount, steps } = snapshot;
+      const check = consistency(stateRoot);
+      if (options.json) {
+        emit(`${JSON.stringify({ ...snapshot, stateRoot, consistency: check }, null, 2)}\n`);
+        return;
+      }
+      emit(`状态目录  ${stateRoot}\n`);
+      const size = dirSize(stateRoot);
+      emit(`体积      ${(size.bytes / 1024).toFixed(1)} KB（${size.files} 个文件）\n`);
+      emit(
+        `闸门      ${config.gateEnabled ? "开" : "关"}（同类失败 ${config.hardAfter} 次升级硬拦，未决 ${config.maxOpen} 条无条件硬拦；累计判定 ${gateCount} 次）\n`,
+      );
+      // 工具注册是「插件到底能不能用」的唯一硬证据（F5/F6）：注册失败时闸门会自动降级。
+      if (registration && Array.isArray(registration.ok)) {
+        const failed = Array.isArray(registration.failed) ? registration.failed : [];
+        emit(
+          `工具注册  ${registration.ok.length}/${registration.total ?? registration.ok.length} 成功${failed.length ? ` —— 失败 ${failed.length} 个，闸门已降级为不拦` : ""}\n`,
+        );
+        for (const row of failed.slice(0, 5)) emit(`  ✗ ${row.name}：${row.error}\n`);
+      } else {
+        emit(`工具注册  —（没有 registration.json：当前进程还没写过注册结果，或插件未加载）\n`);
+      }
+      const driverView = renderDriverState(stateRoot).trim();
+      if (driverView) emit(`\n${driverView}\n`);
+      emit(`\n未决假设  ${pending.length} 条${pending.length ? "" : "（没有未决假设）"}\n`);
+      for (const row of pending.slice(0, 10)) {
+        emit(`  ${pad(row.id, 8)} ${pad(row.outcome, 16)} ${pad(row.tool, 16)} ${row.hypothesis ?? ""}\n`);
+      }
+      emit(`\n锚点      ${anchorCount} 条`);
+      emit(check.orphans?.length ? `，孤立 ${check.orphans.length} 条\n` : "\n");
+      emit(
+        `保真度    ${
+          typeof kpi?.fidelity === "number" ? `${(kpi.fidelity * 100).toFixed(1)}%（不可压 ${kpi.unpinnableTotal} 条，已覆盖 ${kpi.covered}）` : "—"
+        }\n`,
+      );
+      emit(`L2 欠账   ${Array.isArray(l2Debts) ? l2Debts.length : "—"} 条（该做，但做完要能说清凭什么）\n`);
+      emit(`步骤      count=${steps?.count ?? "—"} lastTool=${steps?.lastTool ?? "—"}\n`);
+      emit(`\n${renderKpi(stateRoot)}\n`);
+      emit(`\n${renderCatalog(stateRoot, 8)}\n`);
+      return;
+    }
+
+    case "anchors": {
+      if (options.positional[1] === "render") {
+        // renderAnchorsMarkdown 的副作用是写 kb/ANCHORS.generated.md，返回值是 {count, path}
+        // 不是 Markdown 文本 —— 直接打印返回值会得到 "[object Object]"。
+        const result = renderAnchorsMarkdown(stateRoot);
+        emit(fs.readFileSync(result.path, "utf8"));
+        return;
+      }
+      if (options.positional[1] === "conflicts") {
+        // 与 autonomy_state 的「可能冲突的锚点」段同一份数据（consistency）——
+        // 三处入口可以有不同排版，不能有不同数字（A-DSH98）。
+        const pairs = consistency(stateRoot);
+        if (options.json) {
+          emit(`${JSON.stringify(pairs, null, 2)}\n`);
+          return;
+        }
+        if (!pairs.length) {
+          emit("没有检测到冲突（同域内触发词重叠、分值 ≥0.5）。\n");
+          return;
+        }
+        emit(`可能冲突的锚点 ${pairs.length} 对（同域内触发词重叠、分值 ≥0.5）：\n`);
+        for (const p of pairs) {
+          // consistency() 返回的字段名是 titles: [a.title, b.title]，不是 titleA/titleB。
+          // 用错字段不会报错，只会静默打印两个空行（A-DSH95：字段名对不上比崩溃更难发现）。
+          const [titleA, titleB] = p.titles ?? [];
+          emit(`  ${p.a} ↔ ${p.b}  分值 ${typeof p.score === "number" ? p.score.toFixed(2) : "—"}  共享触发词：${(p.shared ?? []).join(" / ") || "—"}\n    ${titleA ?? ""}\n    ${titleB ?? ""}\n`);
+        }
+        emit("\n先复检哪一条是对的，再用 autonomy_anchor action=merge 收敛同概念。冲突不要并列留着 —— 两条都信等于两条都不信。\n");
+        return;
+      }
+      if (options.positional[1] === "orphans") {
+        // 孤立锚点 = 没有 links。孤立锚点等于没有锚点（AGENTS.md 第六原则）——
+        // 召回靠图扩散，没有入边也没有出边的条目只能靠触发词直接命中。
+        const all = loadAnchors(stateRoot);
+        const orphans = all.filter((a) => !a.links || a.links.length === 0);
+        if (options.json) {
+          emit(`${JSON.stringify({ total: all.length, orphans }, null, 2)}\n`);
+          return;
+        }
+        emit(`锚点 ${all.length} 条，孤立（无 links）${orphans.length} 条${orphans.length ? "：" : ""}\n`);
+        for (const a of orphans) emit(`  ${a.id}  ${a.title}\n`);
+        if (orphans.length) emit("用 autonomy_anchor action=merge 补 links —— 补的是已经存在的语义关系，不要编造关联。\n");
+        return;
+      }
+      const anchors = loadAnchors(stateRoot);
+      if (options.json) {
+        emit(`${JSON.stringify(anchors, null, 2)}\n`);
+        return;
+      }
+      if (!anchors.length) {
+        emit("还没有锚点。\n");
+        return;
+      }
+      for (const a of anchors) {
+        emit(
+          `\n${a.id}  [${a.kind}/${a.confidence}]${a.pinned ? " ★pinned" : ""}\n  ${a.title}\n  ${a.fact}\n  触发词：${(a.triggers ?? []).join(" / ")}\n  关联：${(a.links ?? []).join(", ") || "（无）"}\n  反证：${a.falsify}\n`,
+        );
+      }
+      return;
+    }
+
+    case "pending": {
+      const pending = loadPending(stateRoot);
+      if (options.json) {
+        emit(`${JSON.stringify(pending, null, 2)}\n`);
+        return;
+      }
+      if (!pending.length) {
+        emit("没有未决假设。\n");
+        return;
+      }
+      for (const row of pending) {
+        emit(
+          `\n${row.id}  ${row.outcome}  (${row.tool})  出现 ${row.occurrences} 次\n  ${row.hypothesis}\n  必须测：${(row.mustTest ?? []).join("；")}\n  原始输出：\n${String(row.head ?? "").split("\n").map((l) => `    ${l}`).join("\n")}\n`,
+        );
+      }
+      return;
+    }
+
+    case "resolve": {
+      const [, targetId, verdict, ...evidenceParts] = options.positional;
+      if (!targetId || !verdict) {
+        fail("用法： node bin/autonomy.mjs resolve <id> <verdict> <证据...>");
+        return;
+      }
+      const evidence = evidenceParts.join(" ").trim();
+      // resolveHypothesis 成功返回记录、失败抛异常（verdict 非法 / 证据太短 / id 不存在 / 已关闭）。
+      // 不能用返回值判断成败 —— 这里如实把异常文本透出去。
+      try {
+        const record = resolveHypothesis(stateRoot, targetId, verdict, { evidence });
+        emit(`已关闭 ${record.id}：${record.status}\n证据：${record.resolution.evidence}\n`);
+      } catch (error) {
+        fail(`关闭失败：${error?.message ?? error}`, 1);
+      }
+      return;
+    }
+
+    case "kpi": {
+      emit(`${renderKpi(stateRoot)}\n`);
+      return;
+    }
+
+    case "tools": {
+      if (options.json) {
+        const { value } = readJson(at(stateRoot, LAYOUT.tools), null);
+        emit(`${JSON.stringify(value ?? null, null, 2)}\n`);
+        return;
+      }
+      emit(`${renderCatalog(stateRoot)}\n`);
+      emit(`\n## 从工具输出里读到的能力清单\n${renderDiscovered(stateRoot)}\n`);
+      return;
+    }
+
+    case "kb": {
+      const domains = listDomains(stateRoot);
+      emit(domains.length ? `知识库域：${domains.join(" / ")}\n\n` : "知识库还没有域。\n\n");
+      // renderPinned 返回 {count, text}，不是字符串。
+      emit(`${renderPinned(stateRoot).text}\n`);
+      return;
+    }
+
+    case "pinned": {
+      emit(`${renderPinned(stateRoot).text}\n`);
+      return;
+    }
+
+    case "panel": {
+      // 面板是宿主 webServer 上的一条路由，靠 DSH_WEB_URL 拼出可点的地址。
+      // 拿不到环境变量时给相对路径 + 说明，不编一个端口出来（编端口比不给更糟）。
+      const base = String(process.env.DSH_WEB_URL ?? "").replace(/\/+$/, "");
+      const path2 = "/dsh-autonomy/api/panel";
+      if (base) {
+        emit(`${base}${path2}\n`);
+        emit(`状态数据：${base}/dsh-autonomy/api/state\n`);
+      } else {
+        emit(`${path2}\n`);
+        emit("（DSH_WEB_URL 未设置 —— 这是宿主 webServer 上的相对路径，实际地址请用运行中 DSH 的地址前缀）\n");
+      }
+      emit("提示：面板是只读的；写操作走 autonomy_* 工具或 `node bin/autonomy.mjs`。\n");
+      return;
+    }
+
+    case "import": {
+      // positional[0] 是命令名本身，文件路径在 [1]。
+      const file = options.positional[1];
+      if (!file) {
+        emit("用法： node bin/autonomy.mjs import <file.md>\n提示：本项目人写的锚点库在 work/refs/ANCHORS.md\n");
+        process.exitCode = 1;
+        return;
+      }
+      const absolute = path.resolve(file);
+      if (!fs.existsSync(absolute)) {
+        emit(`找不到文件：${absolute}\n`);
+        process.exitCode = 1;
+        return;
+      }
+      const report = importAnchorsFile(stateRoot, absolute);
+      if (options.json) {
+        emit(`${JSON.stringify({ ...report, stateRoot }, null, 2)}\n`);
+        return;
+      }
+      emit(`导入 ${absolute}\n`);
+      emit(`  解析块数  ${report.blocks}\n`);
+      emit(`  新导入    ${report.imported} 条\n`);
+      emit(`  已存在跳过 ${report.duplicate} 条\n`);
+      if (report.droppedLinks.length) {
+        // 不静默丢：Markdown 里的 `→ A-999` 可能指向还没写的条目，
+        // 用户需要知道哪些关联没建立起来。
+        emit(`  ⚠ 有 ${report.droppedLinks.length} 条的关联指向库外条目，关联被裁掉：\n`);
+        for (const row of report.droppedLinks.slice(0, 8)) {
+          emit(`    ${pad(row.id, 10)} 缺 ${row.missing.join(", ")}\n`);
+        }
+        if (report.droppedLinks.length > 8) emit(`    ……另有 ${report.droppedLinks.length - 8} 条\n`);
+      }
+      if (report.skipped.length) {
+        emit(`  ✗ 跳过 ${report.skipped.length} 条（原因如下）：\n`);
+        for (const row of report.skipped.slice(0, 8)) emit(`    ${pad(row.id, 10)} ${row.reason}\n`);
+      }
+      const after = loadAnchors(stateRoot).length;
+      emit(`\n现在锚点网络共 ${after} 条。下一次 autonomy_recall 就能召回它们。\n`);
+      return;
+    }
+
+    case "export": {
+      const file = options.positional[1];
+      if (!file) {
+        emit("用法： node bin/autonomy.mjs export <file.md>\n");
+        process.exitCode = 1;
+        return;
+      }
+      const out = exportAnchorsMarkdown(stateRoot);
+      const absolute = path.resolve(file);
+      fs.mkdirSync(path.dirname(absolute), { recursive: true });
+      fs.writeFileSync(absolute, out.text, "utf8");
+      emit(`已导出 ${out.count} 条锚点（${out.domains} 个域）到 ${absolute}\n`);
+      return;
+    }
+
+    case "dir": {
+      emit(`${stateRoot}\n`);
+      const total = dirSize(stateRoot);
+      emit(`  总计 ${(total.bytes / 1024).toFixed(1)} KB，${total.files} 个文件\n`);
+      for (const key of ["anchors", "kb"]) {
+        const sub = dirSize(at(stateRoot, key));
+        emit(`  ${pad(at(stateRoot, key), 66)} ${(sub.bytes / 1024).toFixed(1)} KB\n`);
+      }
+      emit(`  ${pad(at(stateRoot, LAYOUT.steps), 66)} ${readSize(at(stateRoot, LAYOUT.steps))}\n`);
+      return;
+    }
+
+    default: {
+      fail(`不认识的命令：${command}\n\n${USAGE}`, 2);
+    }
+  }
+}
+
+function readSize(file) {
+  try {
+    return `${(dirSize(file).bytes / 1024).toFixed(1)} KB`;
+  } catch {
+    return "（无）";
+  }
+}
+
+try {
+  main();
+} catch (error) {
+  process.stderr.write(`[dsh-autonomy] ${error?.stack ?? error}\n`);
+  process.exitCode = 1;
+} finally {
+  flushOut();
+}
