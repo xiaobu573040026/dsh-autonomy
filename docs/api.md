@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-29T17:40:49.713Z｜文件 16 个｜导出 112 个
+生成时间：2026-11-29T17:48:53.023Z｜文件 16 个｜导出 113 个
 
 ## 速查表（按文件）
 
@@ -109,6 +109,7 @@
 | `lib/core/store.js` | `appendJsonl` | `file, record` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `at` | `stateRoot, ...parts` | 变量 path |  |
 | `lib/core/store.js` | `dirSize` | `dir` | { bytes, total, files } |  |
+| `lib/core/store.js` | `migrateLegacyFiles` | `stateRoot` | 数组 | 是 |
 | `lib/core/store.js` | `mutateJsonl` | `file, mutate` | 调用 withLockRetry(path.join(path.dirname(fil(…) \| { changed, false, count } \| { changed, true, count } | 是 |
 | `lib/core/store.js` | `readJson` | `file, fallback` | { value, fallback, corrupt, false } \| { value, corrupt, false } \| { value, fallback, corrupt, true, error } |  |
 | `lib/core/store.js` | `readJsonl` | `file, limit = Infinity` | { rows, skipped } \| { rows, out, skipped } |  |

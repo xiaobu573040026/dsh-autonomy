@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.8] — 2026-11-29
+
+- 缺口⑧ 改名：hypotheses.jsonl → evidence-ledger.jsonl，含两份并存的按行去重合并迁移（宿主启动与 CLI 各跑一次）
+
 ## [0.3.7] — 2026-11-29
 
 - 自适应降噪：同一形状已拦过 2 次仍无证据时降为 level 放行一次并写明次数（不静默消失，不可逆边界不放宽）

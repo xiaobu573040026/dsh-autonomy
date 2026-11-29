@@ -13,7 +13,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../lib/index.js";
-import { resolveStateDir, dirSize, at, LAYOUT, readJson, readJsonl } from "../lib/core/store.js";
+import { resolveStateDir, dirSize, at, LAYOUT, migrateLegacyFiles, readJson, readJsonl } from "../lib/core/store.js";
 import { loadAnchors, consistency, factConflicts, linkedFrom, renderAnchorsMarkdown, supersedeAnchor } from "../lib/core/anchors.js";
 import { loadPending, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { abandonedReview, renderReview, triagePending, renderTriage } from "../lib/core/triage.js";
@@ -106,7 +106,9 @@ function parseArgv(argv) {
  */
 function stateRootOf(options) {
   const config = loadConfig(options.state ? { stateDir: options.state } : {});
-  return { config, stateRoot: resolveStateDir({ stateDir: config.stateDir, packageRoot: PACKAGE_ROOT }) };
+  const stateRoot = resolveStateDir({ stateDir: config.stateDir, packageRoot: PACKAGE_ROOT });
+  try { migrateLegacyFiles(stateRoot); } catch { /* 同 lib/index.js：迁移失败不拦 CLI */ }
+  return { config, stateRoot };
 }
 
 function pad(text, width) {
