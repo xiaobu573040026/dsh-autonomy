@@ -110,6 +110,7 @@ node bin/autonomy.mjs pending                 # 未决假设 + 原始输出片�
 node bin/autonomy.mjs anchors                 # 全部锚点（触发词/关联/反证条件）
 node bin/autonomy.mjs anchors render          # 渲染 Markdown（落 kb/ANCHORS.generated.md）
 node bin/autonomy.mjs resolve H-003 refuted "第 2 个样本换 root 配额成功，见 TIMELINE 19:20"
+node bin/autonomy.mjs mark-evidence call_eb6218c5e09e4c67a9abf946 A-130   # 给某次 L2 调用补凭据（自检报「缺证据」时用；这个入口 2026-12-01 才补上，之前自检建议的 autonomy_mark_evidence 并不存在）
 node bin/autonomy.mjs kpi                     # 结论保真度（不是 token 用量）
 node bin/autonomy.mjs tools                   # 工具可用性（含 suspect-unusable 判定）
 node bin/autonomy.mjs pinned                  # 不许压缩的约束清单

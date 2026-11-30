@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "../lib/index.js";
 import { resolveStateDir, dirSize, at, LAYOUT, migrateLegacyFiles, readJson, readJsonl } from "../lib/core/store.js";
 import { loadAnchors, consistency, factConflicts, linkedFrom, renderAnchorsMarkdown, supersedeAnchor } from "../lib/core/anchors.js";
-import { loadPending, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
+import { loadPending, markEvidence, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { abandonedReview, renderReview, triagePending, renderTriage } from "../lib/core/triage.js";
 import { fmtLocalTime } from "../lib/core/time.js";
 import { buildPack, mergePack, readPackFile, renderPack, writePackFile } from "../lib/core/pack.js";
@@ -64,6 +64,7 @@ const USAGE = `dsh-autonomy 命令行
                       幂等：已存在的 id 跳过；links 指向不存在的条目会被记进报告
   export <file.md>    把锚点网络导出成同一种 Markdown（可再 import 回来）
   resolve <id> <verdict> <证据...>
+  mark-evidence <callId> <锚点id|假设id>   给某次 L2 调用补凭据（自检报「缺证据」时用这个）
                       关闭一条假设；verdict 只能是 refuted / confirmed / abandoned
   kpi                 保真度 KPI
   tools               工具观测与可用性判定
@@ -460,6 +461,24 @@ function main() {
       } catch (error) {
         fail(`关闭失败：${error?.message ?? error}`, 1);
       }
+      return;
+    }
+
+    case "mark-evidence": {
+      // gate.js 里 markEvidence 一直存在，但从来没有入口 —— 自检报「L2 缺证据」时
+      // 建议人跑 autonomy_mark_evidence（一个不存在的工具），等于给空头支票。
+      const [, callId, ...refParts] = options.positional;
+      const evidenceRef = refParts.join(" ").trim() || String(options.ref ?? "").trim();
+      if (!callId || !evidenceRef) {
+        fail("用法： node bin/autonomy.mjs mark-evidence <callId> <锚点id|假设id|E-id>");
+        return;
+      }
+      const record = markEvidence(stateRoot, callId, evidenceRef);
+      if (!record) {
+        fail(`没找到可补的 L2 记录：${callId}（已补过或不是 L2 的调用也会走到这里）`, 1);
+        return;
+      }
+      emit(`已补证据 ${record.callId} → ${record.evidenceRef}（${record.evidenceAt}）\n`);
       return;
     }
 

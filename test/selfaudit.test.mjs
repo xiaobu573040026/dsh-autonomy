@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { requiresEvidence, REQUIRES_EVIDENCE } from "../lib/core/gate.js";
 import { auditReminder, renderAudit, selfAudit } from "../lib/core/selfaudit.js";
@@ -55,7 +56,16 @@ test("自检：134 条可疑干净 + 3 条不可逆，只报 3 条欠账（而�
   const check = result.checks.find((c) => c.id === "l2-evidence");
   assert.equal(check.count, 3, `应只报 3 条真欠账，实际 ${check.count}`);
   assert.equal(check.severity, "bad");
-  assert.ok(check.advice.includes("mark_evidence"), "必须给出下一步怎么做");
+  assert.ok(check.advice.includes("mark-evidence"), "必须给出下一步怎么做");
+  // 更硬的守卫：建议里出现的 `node bin/autonomy.mjs <cmd>` 必须在 CLI 里真有 case 分支。
+  // 2026-12-01 之前这里写着「跑 autonomy_mark_evidence」—— 那个工具根本不存在，
+  // 自检让人去跑一张空头支票，比不给建议更费时间。
+  const cli = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "autonomy.mjs"), "utf8");
+  const commands = [...check.advice.matchAll(/node bin\/autonomy\.mjs ([a-z-]+)/g)].map((m) => m[1]);
+  assert.ok(commands.length > 0, "建议里应当给出具体的 CLI 命令");
+  for (const command of commands) {
+    assert.ok(cli.includes(`case "${command}"`), `建议里的命令「${command}」在 bin/autonomy.mjs 里没有对应 case，等于空头支票`);
+  }
 });
 
 test("自检：有 evidenceRef 的不可逆调用不再算欠账", () => {
@@ -121,6 +131,11 @@ test("自检：suppressed 占比超过三成要报；正常占比不报", () => 
 
 test("自检：全部干净时 verdict 说清爽，且不出现感叹号档", () => {
   const dir = makeState();
+  // 空目录从 2026-12-01 起会被判成「还没有可检查的数据」（空库不许冒充健康）。
+  // 这条测试要的是「有数据且干净」，所以先真的放一条干净记录进去。
+  writeJsonl(path.join(dir, "gates.jsonl"), [
+    { ts: "2026-11-29T11:00:00.000Z", tool: "ops_bash", kind: "allow", level: "L0", callId: "c0" },
+  ]);
   const r = selfAudit(dir, { now: new Date("2026-11-29T12:00:00.000Z") });
   assert.equal(r.score.bad, 0);
   assert.equal(r.verdict, "全部清爽");

@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.37] — 2026-11-30
+
+- 第24轮：全新安装（空 .state）三处假话 —— 保真度 0/0 曾显示 100%、audit 曾把空库说成「全部清爽」、review 时间戳仍是 ISO UTC；并补上自检建议里那个根本不存在的 autonomy_mark_evidence（新增 CLI mark-evidence），新增 test/empty-state.test.mjs 4 条
+
 ## [0.3.35] — 2026-11-30
 
 - 第23轮：状态里全是 UTC ISO，而展示层 7 处 slice(0,19).replace(T,空格) 把它当本地显示 —— UTC+8 下自检标题把下午 15:31 写成 07:31，跨日差一天，且同一份报告里有的标了 UTC 有的没标。新增 lib/core/time.js 作为时间展示唯一出口（fmtLocalTime / fmtSpan / localZoneLabel），约定存储一律 UTC、展示一律本地并注明；report 与 uptime 的（UTC）改为（本地时间，存储仍是 UTC）；补 test/time.test.mjs 6 条（含源码守卫：lib/ 与 bin/ 再出现假本地截断即失败）。

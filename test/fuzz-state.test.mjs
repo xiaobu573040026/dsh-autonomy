@@ -104,7 +104,8 @@ function freshDir(label) {
   const loaded = gate.loadPending(dir, {});
   check("状态目录不存在时 loadPending 返回空数组", Array.isArray(loaded) && loaded.length === 0, loaded.length);
   const kpi = economics.computeKpi(dir);
-  check("状态目录不存在时 computeKpi 不抛且数字不是 NaN", Number.isFinite(kpi.fidelity) && Number.isFinite(kpi.unpinnableTotal), `${kpi.fidelity} / ${kpi.unpinnableTotal}`);
+  // 空库的 fidelity 从 2026-12-01 起是 null（0/0 不许冒充 0% 也不许冒充 100%），这里只要求「不是 NaN」。
+  check("状态目录不存在时 computeKpi 不抛且保真度不是 NaN（空库给 null）", (kpi.fidelity === null || Number.isFinite(kpi.fidelity)) && Number.isFinite(kpi.unpinnableTotal), `${kpi.fidelity} / ${kpi.unpinnableTotal}`);
   const cat = catalog.loadCatalog(dir);
   check("状态目录不存在时 loadCatalog 给出空 entries", cat && typeof cat.entries === "object" && Object.keys(cat.entries).length === 0, Object.keys(cat.entries ?? {}).length);
   const rendered = kb.renderPinned(dir);
