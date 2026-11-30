@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.18] — 2026-11-30
+
+- LAYOUT 键名 hypotheses 改为 evidenceLedger：上一版只改了文件名，13 处引用仍写着旧名，旧概念继续在代码里误导
+
 ## [0.3.17] — 2026-11-30
 
 - 要人看的假设必须提示「稍后重跑」：成功样本要等一会儿才产生（实测 H-261 首次判要人看，10 分钟后已有 18 次成功证据）

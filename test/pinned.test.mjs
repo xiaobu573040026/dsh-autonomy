@@ -12,7 +12,7 @@ function sandbox() {
 }
 
 function seedPins(root, rows) {
-  for (const row of rows) appendJsonl(at(root, LAYOUT.hypotheses), row);
+  for (const row of rows) appendJsonl(at(root, LAYOUT.evidenceLedger), row);
 }
 
 test("不传 sessionId 时保持原行为：所有未覆盖条目都进来", () => {

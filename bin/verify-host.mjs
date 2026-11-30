@@ -184,7 +184,7 @@ function main() {
   const toolsRead = readJson(at(stateRoot, LAYOUT.tools), null);
   const steps = stepsRead.value;
   const tools = toolsRead.value ?? {};
-  const hypotheses = readJsonl(at(stateRoot, LAYOUT.hypotheses)).rows;
+  const hypotheses = readJsonl(at(stateRoot, LAYOUT.evidenceLedger)).rows;
   const objectives = readJsonl(at(stateRoot, LAYOUT.objectives)).rows;
   const gates = readJsonl(at(stateRoot, LAYOUT.gates)).rows;
 

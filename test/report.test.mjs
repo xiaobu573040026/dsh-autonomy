@@ -24,7 +24,7 @@ test("六个段落都在（自检/分诊/未决/目标/锚点/体量）", () => 
 
 test("纯读：跑完前后文件列表与账本内容一字不变", () => {
   const root = dir();
-  appendJsonl(at(root, LAYOUT.hypotheses), { tool: "ops_bash", outcome: "ok" });
+  appendJsonl(at(root, LAYOUT.evidenceLedger), { tool: "ops_bash", outcome: "ok" });
   recordFailure(root, {
     execution: { name: "ops_bash", arguments: { command: "npm run verify" }, callId: "c1" },
     outcome: "error",
@@ -33,10 +33,10 @@ test("纯读：跑完前后文件列表与账本内容一字不变", () => {
     sessionId: "s1",
   });
   const before = fs.readdirSync(root).sort().join(",");
-  const ledgerBefore = fs.readFileSync(at(root, LAYOUT.hypotheses), "utf8");
+  const ledgerBefore = fs.readFileSync(at(root, LAYOUT.evidenceLedger), "utf8");
   renderReport(buildReport(root));
   assert.equal(fs.readdirSync(root).sort().join(","), before, "报告不该新建文件（连临时文件都不该留）");
-  assert.equal(fs.readFileSync(at(root, LAYOUT.hypotheses), "utf8"), ledgerBefore);
+  assert.equal(fs.readFileSync(at(root, LAYOUT.evidenceLedger), "utf8"), ledgerBefore);
 });
 
 test("没有未决假设时不编造「最久一条」", () => {

@@ -388,7 +388,7 @@ function main() {
       // 必须 includeClosed：abandoned 是已关闭状态，只读 open 会把这一项清空成「没有问题」。
       const pending = loadPending(stateRoot, { includeClosed: true });
       const gates = readJsonl(at(stateRoot, LAYOUT.gates)).rows;
-      const records = readJsonl(at(stateRoot, LAYOUT.hypotheses)).rows;
+      const records = readJsonl(at(stateRoot, LAYOUT.evidenceLedger)).rows;
       const result = abandonedReview({ pending, gates, records, minSuccesses: options.minSuccesses ?? 3 });
       if (options.json) {
         emit(`${JSON.stringify(result, null, 2)}\n`);
@@ -402,7 +402,7 @@ function main() {
       // 干跑默认，--apply 才写。关闭假设是改状态，默认改状态的工具必须显式要。
       const pending = loadPending(stateRoot);
       const gates = readJsonl(at(stateRoot, LAYOUT.gates)).rows;
-      const records = readJsonl(at(stateRoot, LAYOUT.hypotheses)).rows;
+      const records = readJsonl(at(stateRoot, LAYOUT.evidenceLedger)).rows;
       const result = triagePending({ pending, gates, records });
 
       if (options.json) {

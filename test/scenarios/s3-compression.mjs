@@ -88,12 +88,12 @@ export async function run() {
   // 真机上 580 条「不可压」里一大半是 read 读 design.md 读出来的行号与表格 —— 保真度永远 0%，
   // 指标失去意义。读到的文本随时能重读，不是「删了就重建不了」的推理中间结果。
   // 走真实 captureResult 路径（callTool → tools/result），不直接调 decideCompression。
-  const { rows: ledgerBefore } = readJsonl(at(stateDir, LAYOUT.hypotheses));
+  const { rows: ledgerBefore } = readJsonl(at(stateDir, LAYOUT.evidenceLedger));
   await callTool(ctx, stateDir, "read", { file_path: "docs/design.md" }, {
     isError: false,
     content: [{ type: "text", text: `36: | F1 | 拦截即污染 |\n${RBTREE_CONSTRAINT}\noffset 0x8 必须先于 offset 0x0` }],
   });
-  const { rows: ledgerAfterRead } = readJsonl(at(stateDir, LAYOUT.hypotheses));
+  const { rows: ledgerAfterRead } = readJsonl(at(stateDir, LAYOUT.evidenceLedger));
   check("read 读到含 offset/必须 的文档不登记为不可压", ledgerAfterRead.length === ledgerBefore.length, `多了 ${ledgerAfterRead.length - ledgerBefore.length} 条`);
 
   // 负对照的负对照：同一段文字从非文本类工具（ig5_decompile）出来，必须登记 ——
@@ -102,7 +102,7 @@ export async function run() {
     isError: false,
     content: [{ type: "text", text: RBTREE_CONSTRAINT }],
   });
-  const { rows: ledgerAfterDecompile } = readJsonl(at(stateDir, LAYOUT.hypotheses));
+  const { rows: ledgerAfterDecompile } = readJsonl(at(stateDir, LAYOUT.evidenceLedger));
   check("同样的文字从反编译工具出来必须登记为不可压", ledgerAfterDecompile.length === ledgerAfterRead.length + 1, `多了 ${ledgerAfterDecompile.length - ledgerAfterRead.length} 条`);
   check("反编译那条的 callId 对得上", ledgerAfterDecompile.some((row) => row.callId === decompileOut.execution.callId));
   // 失败的 read（读到的是「当时失败了」的证据）仍不可重跑 —— 豁免只给成功的读取。
@@ -111,7 +111,7 @@ export async function run() {
     error: { info: { code: "EIO", message: "Input/output error" } },
     content: [{ type: "text", text: "EIO" }],
   });
-  const { rows: ledgerAfterFailedRead } = readJsonl(at(stateDir, LAYOUT.hypotheses));
+  const { rows: ledgerAfterFailedRead } = readJsonl(at(stateDir, LAYOUT.evidenceLedger));
   check("失败的 read 仍登记（读取失败是当时的事实，重跑得不到）", ledgerAfterFailedRead.length === ledgerAfterDecompile.length + 1, `多了 ${ledgerAfterFailedRead.length - ledgerAfterDecompile.length} 条`);
 
   /* ------------------------------------------------ 6. KPI 是覆盖率，不是 token */
