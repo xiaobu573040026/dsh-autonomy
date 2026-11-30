@@ -401,7 +401,11 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 | `autonomy_*` 工具（8 个） | 模型 | 宿主活着 + 工具注册成功 | 读写全部状态：写锚点、关假设、登记目标、判保真度 | 宿主没起来时完全不可用；注册失败时更糟（闸门会降级但工具全灭） |
 | `node bin/autonomy.mjs`（12 个命令） | 人和脚本 | 只要能跑 node | 只读全部状态 + `resolve` 关假设 + `install`/`verify-host`/`panel` | 不经过模型，所以模型看不见它读出来的东西 |
 | `GET /dsh-autonomy/api/state`（JSON） | 任何 HTTP 客户端 | 宿主 webServer 活着 | 全量结构化状态（含 `registration`、`unresolvedL2`、`tools`） | 宿主 web 有鉴权，401 前置在路由匹配之前 —— **裸 curl 探不出它存不存在**（A-DSH33） |
-| 内嵌控制台（客户端 bundle，显示名「智囊」） | 人在 GUI 里看 | 宿主重启 + browser 侧加载成功 | 左侧栏小图标点开 → 完整页（概览六卡 + 五个折叠分区 + 来源）；本插件详情页也有只读状态卡；5 秒自动刷新 | 只读；不给按钮；绑定侧栏/详情页生命周期 |
+| 内嵌控制台（客户端 bundle，显示名「小智」） | 人在 GUI 里看 | 宿主重启 + browser 侧加载成功 | 左侧栏小图标点开 → 完整页（概览六卡 + 五个折叠分区 + 来源）；本插件详情页也有只读状态卡；5 秒自动刷新 | 只读；不给按钮；绑定侧栏/详情页生命周期 |
+
+> **显示名沿革**：`dsh-autonomy` 的侧栏显示名 2026-11-29 定为「智囊」，2026-11-30 改为「小智」。
+> 原因不是字体（对比截图证明与其它侧栏项同字体），而是「囊」字笔画过密、在 18px 行高下被读成繁体。
+> 包名与路由不变。下面提到的「智囊」若出现在历史叙述里，指的就是改名前的样子。
 
 **为什么一开始只做了 HTTP 面板**：客户端 bundle 的契约（`window.__ModuleLoader__.load` 载荷形状、`ctx.slots.inject` + `ctx.slots.register` 的签名、组件拿到的 `props` 内容）整机一开始只有一个可对照样本 —— `dsh-ops`。把一个"看得见状态"的东西押在只有单一未验证样本的契约上，正是这个插件存在的理由要拦的那类判断。所以先用零依赖路径把状态摆出来，等拿到一次真宿主注册结果（`registration.json` 的 `ok` 列出 8 个工具）之后，再按实证样本写客户端。2026-11-29 又从已安装的 `dsh-free-search/lib/client.js` 读到第二个样本（`sidebar.panellist` 的 `label: () => panelLabel()` + `main` 完整页注册），侧栏两槽才据此落地——不再是单一样本押注。
 
@@ -409,7 +413,7 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 
 - 载荷形状：`window.__ModuleLoader__.load({ id: "dsh-autonomy", factory: (require) => { const modules = {...}; ... return load("client/index.js"); } })`。factory 内部自带模块表与 `load()`（走 `entry.imports` 映射，未命中才交给外部 `require`）。
 - 入口模块就是浏览器侧的 Cordis 插件：`exports.name = "dsh-autonomy-panel"`、`exports.inject = ["slots"]`；`apply(ctx)` 用生成器注册三槽：
-  - `sidebar.panellist`：`order: 30`、`label: () => "智囊"`（**label 必须是函数**，传字符串会让宿主整份菜单构建失败——`dsh-free-search` 在 ui-commands 上踩过 `TypeError: contribution.description is not a function`），组件是 18×18 小灯泡 SVG（`currentColor` 描边）。
+  - `sidebar.panellist`：`order: 30`、`label: () => "小智"`（**label 必须是函数**，传字符串会让宿主整份菜单构建失败——`dsh-free-search` 在 ui-commands 上踩过 `TypeError: contribution.description is not a function`），组件是 18×18 小灯泡 SVG（`currentColor` 描边）。
   - `main`：`key` 为包名，组件 `AutonomyPage` 是完整页（页头徽章 → 六张概览卡 → 五个 `<details>` 折叠分区 → 来源页脚）。折叠用原生 details 而非按钮，守住「只读，不给按钮」。
   - `plugins.detail.section`：`id: "dsh-autonomy.status"`、`order: 60`（dsh-ops 的诊断卡是 50，不抢在它前面）。
 - **包名守卫**：详情卡第一行 `if (subject?.pkg?.name !== "dsh-autonomy") return null`。这条不是防御性编程，是 dsh-ops 源码注释里记的踩坑："the slot is mounted for every detail page, so matching on the subject kind alone painted the card on other plugins"。侧栏页与详情卡共用 `derive()` 抽出的同一份数字（A-DSH98，一个系统对同一问题只一个答案）。
@@ -418,12 +422,12 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 - 未知数字渲染成 `—` 而不是 `0`。0 是一个断言，没读到就没资格下。
 - 无外链 CSS/JS、无构建工具（手写 `React.createElement`，不用 JSX），确保离线可用且不引入工具链依赖。
 
-**怎么测的**（`test/client.test.mjs`，13 条）：载荷本质是普通函数，`new Function("window", src)` 就能执行并接住 payload；桩 React（`createElement` 收树、`useState` 收 setter、`useEffect` 立即执行）驱动组件；假 slots 服务驱动 generator 跑 `apply()`。于是可以在没有浏览器的情况下断言：注册了哪三槽（侧栏 / main / 详情卡）、侧栏 `label` 是函数且返回「智囊」、main 页 key 为包名、别人插件页是否返回 null、`fetch` 打到哪个 URL 带什么参数、HTTP 500 与 `{error}` 200 是否都进 `failed`、未知指标是否渲染成破折号。
+**怎么测的**（`test/client.test.mjs`，13 条）：载荷本质是普通函数，`new Function("window", src)` 就能执行并接住 payload；桩 React（`createElement` 收树、`useState` 收 setter、`useEffect` 立即执行）驱动组件；假 slots 服务驱动 generator 跑 `apply()`。于是可以在没有浏览器的情况下断言：注册了哪三槽（侧栏 / main / 详情卡）、侧栏 `label` 是函数且返回「小智」、main 页 key 为包名、别人插件页是否返回 null、`fetch` 打到哪个 URL 带什么参数、HTTP 500 与 `{error}` 200 是否都进 `failed`、未知指标是否渲染成破折号。
 
 > 踩到的坑：组件 `useEffect` 里 `setInterval` 轮询，桩 `useEffect` 直接执行 `fn()` 而没人调 cleanup → `node --test` 挂死 120 秒（转到后台任务才看见）。修法是在执行 `fn` 的这段时间里把 `setInterval`/`clearInterval` 换成空壳，`fn` 返回后再换回来。
 
 **失效模式**：
-- 客户端契约来自两个已安装插件的源码（`dsh-ops` 详情卡 + `dsh-free-search` 侧栏两槽）。**已真机验证**：2026-11-29 13:41 重启后在左侧栏看到「智囊」小灯泡，点开渲染完整页（页头徽章 + 六张卡 + 五个折叠分区 + 页脚），5 秒轮询的数字实时跳动（A-091/A-093）。仍未验证的是「宿主升级后契约是否还成立」—— 那部分桩测试测不出来（它测的是我自己的逻辑），只能升级后看界面。
+- 客户端契约来自两个已安装插件的源码（`dsh-ops` 详情卡 + `dsh-free-search` 侧栏两槽）。**已真机验证**：2026-11-29 13:41 重启后在左侧栏看到「小智」小灯泡，点开渲染完整页（页头徽章 + 六张卡 + 五个折叠分区 + 页脚），5 秒轮询的数字实时跳动（A-091/A-093）。仍未验证的是「宿主升级后契约是否还成立」—— 那部分桩测试测不出来（它测的是我自己的逻辑），只能升级后看界面。
 - `dsh.client.inject` 列表是照抄 dsh-ops 的五个基础包，我没有独立验证每个包在这个 profile 里都存在。
 - 面板只读。所有写操作仍然必须经过工具或 CLI —— 按钮一旦点错就能改掉闸门状态，而这个插件的历史上已经有一次"它自己把工作区锁死"的事故。
 

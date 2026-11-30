@@ -206,7 +206,7 @@ test("apply 注册三槽：侧栏图标 / 主页面 / 详情卡；详情卡 orde
   assert.equal(typeof detail.component, "function");
 });
 
-test("侧栏图标 label 必须是函数（传字符串会让宿主整份菜单崩掉），显示名是「智囊」", () => {
+test("侧栏图标 label 必须是函数（传字符串会让宿主整份菜单崩掉），显示名是「小智」", () => {
   const { exports } = loadExports();
   const { ctx, registrations } = makeCtx();
   exports.apply(ctx);
@@ -214,7 +214,7 @@ test("侧栏图标 label 必须是函数（传字符串会让宿主整份菜单�
   assert.ok(sidebar, "必须注册 sidebar.panellist");
   assert.equal(sidebar.spec.id, "dsh-autonomy");
   assert.equal(typeof sidebar.spec.label, "function", "label 必须是 () => string 函数，不是字符串");
-  assert.equal(sidebar.spec.label(), "智囊");
+  assert.equal(sidebar.spec.label(), "小智");
   assert.equal(typeof sidebar.component, "function", "侧栏图标必须是组件");
 });
 
@@ -263,7 +263,7 @@ test("本插件详情页渲染出卡片，且首屏不等数据就给出结构",
     assert.notEqual(node, null, "本插件页必须有内容");
     assert.equal(typeof node, "object");
     const flat = JSON.stringify(node, (key, value) => (typeof value === "function" ? "[fn]" : value));
-    assert.ok(flat.includes("智囊"), "标题应当出现（显示名「智囊」，locale 缺失时回退中文）");
+    assert.ok(flat.includes("小智"), "标题应当出现（显示名「小智」，locale 缺失时回退中文）");
     assert.ok(flat.includes("dsh-autonomy"), "副标题应当出现");
   } finally {
     restore.restore();
@@ -509,4 +509,212 @@ test("保真度是 0–1 的比率，面板必须换算成百分比（0.209 → 
   const eco = fs.readFileSync(new URL("../lib/core/economics.js", import.meta.url), "utf8");
   assert.match(eco, /fidelity:\s*pct\(coveredHard\)/, "上游 fidelity 必须是 coveredHard/total 的比率");
   assert.match(eco, /fidelityLoose:\s*pct\(covered\)/, "宽口径必须单独一栏，不许混进主指标");
+});
+
+// ---- ready 态渲染（2026-11-30 补）----
+//
+// 为什么非补不可：这里 22 条用例曾经全绿，真机上点开「小智」却整页白屏。
+// 根因是上面那些桩的 useState 只返回首值、setter 只 push 不重渲染 —— 组件永远
+// 停在 loading 首帧，ready 分支里一行 `spanText(...)`（漏了 d. 前缀）从未被执行，
+// React 一抛错就把整棵树卸载了。一个永远跑不到的分支，测了等于没测（A-151）。
+//
+// 所以这里换一套带**渲染循环**的桩：useState 落到共享槽位里，setter 只在值真的
+// 变了时标脏，useEffect 按依赖变化收集，渲染完执行 effects、等一拍再看脏不脏。
+
+function makeRenderLoop() {
+  let slots = [];
+  let index = 0;
+  let effects = [];
+  let dirty = false;
+  const nodes = [];
+
+  const React = {
+    createElement(type, props, ...children) {
+      const node = { type, props: props ?? {}, children: children.length === 1 ? children[0] : children };
+      nodes.push(node);
+      return node;
+    },
+    Fragment: "Fragment",
+    useState(initial) {
+      const i = index++;
+      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+      return [
+        slots[i],
+        (next) => {
+          const value = typeof next === "function" ? next(slots[i]) : next;
+          if (Object.is(value, slots[i])) return;
+          slots[i] = value;
+          dirty = true;
+        },
+      ];
+    },
+    useEffect(fn, deps) {
+      const i = index++;
+      const prev = slots[i];
+      const changed =
+        !prev ||
+        !deps ||
+        deps.length !== prev.deps.length ||
+        deps.some((dep, k) => !Object.is(dep, prev.deps[k]));
+      if (changed) effects.push(fn);
+      slots[i] = { deps: deps ?? null };
+    },
+    useRef(initial) {
+      const i = index++;
+      if (!(i in slots)) slots[i] = { current: initial };
+      return slots[i];
+    },
+    useMemo: (fn) => fn(),
+    useCallback: (fn) => fn(),
+  };
+
+  return {
+    React,
+    nodes,
+    begin() {
+      index = 0;
+      effects = [];
+      dirty = false;
+    },
+    runEffects() {
+      // 组件的 effect 里会 setInterval 轮询。测试进程不能因此挂着不退出（第一次
+      // 写这条测试就踩了：挂住 120 秒被挪进后台）。执行期间把定时器换成空壳 ——
+      // effect 本身是同步的，真正的拉数据是它内部 async 发起的，不受影响。
+      const realSetInterval = globalThis.setInterval;
+      const realClearInterval = globalThis.clearInterval;
+      globalThis.setInterval = () => 0;
+      globalThis.clearInterval = () => {};
+      try {
+        for (const fn of effects) fn();
+      } finally {
+        globalThis.setInterval = realSetInterval;
+        globalThis.clearInterval = realClearInterval;
+      }
+    },
+    isDirty: () => dirty,
+  };
+}
+
+function loadExportsWithRenderLoop() {
+  const source = fs.readFileSync(CLIENT_FILE, "utf8");
+  let payload = null;
+  const fakeWindow = {
+    __ModuleLoader__: {
+      load(p) {
+        payload = p;
+      },
+    },
+  };
+  new Function("window", source)(fakeWindow);
+  const loop = makeRenderLoop();
+  const exports = payload.factory((name) => {
+    if (name === "react") return loop.React;
+    throw new Error(`客户端载荷 require 了未预期的模块：${name}`);
+  });
+  return { exports, loop };
+}
+
+// 一份「读成功」的快照：字段按服务端 buildState 的真实形状给，重点是里面必须有一条
+// status:"open" 的未决假设 —— 只有 pendingCount > 0 才会走到 `最久已挂 …` 那行，
+// 而那行正是漏了 d. 前缀、把整页搞白的地方。
+const readyBody = {
+  at: "2026-11-30T13:00:00.000Z",
+  stateRoot: "C:\\test\\.state",
+  config: { stateDir: "", gateEnabled: true, hardAfter: 3 },
+  objectives: [
+    {
+      id: "O-001",
+      status: "active",
+      title: "持续审查直到无缺陷",
+      nextStep: "第 21 轮",
+      progress: ["已完成第 20 轮"],
+      createdAt: "2026-11-29T00:00:00.000Z",
+    },
+  ],
+  pending: [
+    {
+      id: "H-001",
+      tool: "ops_bash",
+      status: "open",
+      createdAt: "2026-11-30T10:00:00.000Z",
+      evidence: "某条命令非零退出",
+    },
+  ],
+  kpi: {
+    anchors: 206,
+    fidelity: 0.068,
+    fidelityLoose: 0.128,
+    coveredHard: 249,
+    covered: 484,
+    total: 3685,
+    gateCount: 4000,
+    coverage: { claimedButWeak: 235 },
+  },
+  audit: {
+    checks: [{ id: "sample", title: "样例检查", severity: "ok", count: 0, detail: "", advice: "" }],
+    mustFix: 0,
+    shouldFix: 0,
+    clean: 10,
+  },
+  registration: { ok: 11, failed: 0, at: "2026-11-30T07:28:56.473Z" },
+  tools: [{ name: "autonomy_state", calls: 5, ok: 5, failed: 0 }],
+  l2: { pending: 0, rows: [] },
+};
+
+async function renderSlotToStable(slotName, props) {
+  const { exports, loop } = loadExportsWithRenderLoop();
+  const { ctx, registrations } = makeCtx();
+  exports.apply(ctx);
+  const Component = componentFor(registrations, slotName);
+
+  for (let round = 1; round <= 6; round += 1) {
+    loop.begin();
+    const before = loop.nodes.length;
+    let tree;
+    // 抛错就当场失败：真机上这就是白屏，测试里必须红，不能吞。
+    assert.doesNotThrow(() => {
+      tree = Component(props);
+    }, `${slotName} 第 ${round} 轮渲染抛错 —— 真机上这一抛就是整页空白`);
+    loop.runEffects();
+    await flush();
+    const made = loop.nodes.length - before;
+    if (!loop.isDirty()) return { tree, made, rounds: round, nodes: loop.nodes };
+  }
+  assert.fail(`${slotName} 渲染 6 轮仍未稳定（可能每次渲染都在改 state，等于无限重渲染）`);
+}
+
+test("完整页在数据到达后必须真的渲染出来（loading 首帧测不到的路径，曾让真机整页白屏）", async () => {
+  const restore = installFetch(async () => okResponse(readyBody));
+  try {
+    const { made, nodes } = await renderSlotToStable("main", { t: (k) => k });
+    // 节点数只能当「确实渲染了整页」的下限，不能当精确值：这条用例的假数据只有
+    // 1 条目标、1 条假设、1 个工具，真实库里是 2 / 10 / 数十，节点数会多得多。
+    assert.ok(made > 30, `ready 态应当渲染出整页，实际只有 ${made} 个节点`);
+    const flat = JSON.stringify(nodes, (k, v) => (typeof v === "function" ? "[fn]" : v));
+    assert.ok(flat.includes("小智"), "整页应当有插件标题");
+    assert.ok(flat.includes("自我治理控制台"), "整页应当有副标题");
+    // 那行漏了 d. 前缀的文案必须真的出现过 —— 否则这条测试又会像以前一样「绿得没意义」。
+    assert.ok(/最久已挂/.test(flat), `必须走到「最久已挂 …」那段（spanText 的作用域 bug 就在这），实际渲染里没有`);
+  } finally {
+    restore.restore();
+  }
+});
+
+test("详情卡在数据到达后也必须渲染出来，且不把别人的插件画上（包名守卫仍在）", async () => {
+  const restore = installFetch(async () => okResponse(readyBody));
+  try {
+    const ours = await renderSlotToStable("plugins.detail.section", {
+      subject: { pkg: { name: "dsh-autonomy" } },
+      t: (k) => k,
+    });
+    assert.ok(ours.made > 20, `自有插件的详情卡应当有内容，实际 ${ours.made} 个节点`);
+
+    const theirs = await renderSlotToStable("plugins.detail.section", {
+      subject: { pkg: { name: "dsh-free-search" } },
+      t: (k) => k,
+    });
+    assert.equal(theirs.made, 0, "别人的插件详情页上不该画我们的卡片（槽位对每个详情页都挂载）");
+  } finally {
+    restore.restore();
+  }
 });

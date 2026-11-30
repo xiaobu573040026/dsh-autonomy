@@ -145,13 +145,17 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 实测依据：`>` 版的前 8 字节是 `ff fe 7b 00`（UTF-16LE + BOM），下游 `JSON.parse` 报 `Unexpected token '\uFFFD'`；`--out` 版是 `7b 0a 20 20 22 73 74 61`（UTF-8 无 BOM），直接可解析。责任方是 PowerShell 的 `>`（走 `Out-File`，先解码再按 UTF-16LE 编码），不是 CLI —— cmd 的 `>>` 是原始字节透传，所以 `.bat` 里记日志没问题。
 
-## 内嵌控制台（左侧边栏「智囊」+ 完整页面 + 详情卡）
+## 内嵌控制台（左侧边栏「小智」+ 完整页面 + 详情卡）
 
-显示名 **「智囊」**（包名 `dsh-autonomy` 不变，改名只动用户看到的标签）。`lib/client.js` 是宿主 web 客户端的 bundle 载荷，注册**三个槽**：
+> **改名记录（2026-11-30）**：显示名由「智囊」改为「小智」。起因是用户两次反馈侧栏那个名字「看着像繁体字」——
+> 放大截图对比后确认字体与「免费搜索」「记忆系统」完全一致，真正的原因是「囊」字 22 画，在 18px 高的侧栏行里糊成一团。
+> 包名 `dsh-autonomy`、路由 `/dsh-autonomy/api/state`、目录名一律不变（改名只动用户看到的标签）。
+
+显示名 **「小智」**（包名 `dsh-autonomy` 不变，改名只动用户看到的标签）。`lib/client.js` 是宿主 web 客户端的 bundle 载荷，注册**三个槽**：
 
 | 槽位 | 贡献 | 点开后 |
 |---|---|---|
-| `sidebar.panellist`（order 30） | 左侧栏 18×18 小灯泡图标，`label: () => "智囊"`（**必须是函数**，传字符串会让宿主整份菜单崩） | — |
+| `sidebar.panellist`（order 30） | 左侧栏 18×18 小灯泡图标，`label: () => "小智"`（**必须是函数**，传字符串会让宿主整份菜单崩） | — |
 | `main`（key 为包名） | `AutonomyPage` 完整页面 | 页头徽章 → 六张概览卡 → 五个折叠分区（目标栈 / 未决假设 / 工具可用性 / L2 / 不可压约束）→ 来源页脚 |
 | `plugins.detail.section`（order 60） | 本插件详情页的只读状态卡，排在 dsh-ops 诊断卡之后 | — |
 
@@ -297,7 +301,7 @@ npm run install -- --check          # profile 登记体检查（不写盘）
 | 枚举宿主的工具注册表 | ❓ 未确认：`ctx.tools` 只暴露 `register/guard/checkGuards/restrict`。`autonomy_scan action=probe` 会在真宿主上如实回答 |
 | 接管上下文压缩 | ❌ 已被 `billion-context` 接管（`compaction-basic` 的 `auto:false` + preset 级 overlay），不该再写第二个 |
 | 修改系统提示 / 加 HTTP 路由 | ✅ |
-| 把状态卡内嵌进插件详情页 | ✅ 客户端 bundle（`lib/client.js`，`plugins.detail.section`，order 60）。契约取自 dsh-ops 实证；**真机已确认**（2026-11-29 07:46 截图：侧栏「智囊」→ 页内六卡 = 锚点 196 / 目标 2 / 未决假设 11 / 闸门拦截 2809，与 `verify-host` 读数一致） |
+| 把状态卡内嵌进插件详情页 | ✅ 客户端 bundle（`lib/client.js`，`plugins.detail.section`，order 60）。契约取自 dsh-ops 实证；**真机已确认**（2026-11-29 07:46 截图：侧栏「小智」→ 页内六卡 = 锚点 196 / 目标 2 / 未决假设 11 / 闸门拦截 2809，与 `verify-host` 读数一致） |
 
 「永不停止」因此落实为三件可做到底的事：**目标栈落盘**（允许停，但 `blocked` 必须写理由）+ **进度节拍注入**（汇报是插入不是替代）+ **停滞检测**（把"在等"和"在转圈"区分开）。
 

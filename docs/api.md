@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-30T12:19:16.030Z｜文件 19 个｜导出 124 个
+生成时间：2026-11-30T14:02:50.964Z｜文件 19 个｜导出 124 个
 
 ## 速查表（按文件）
 
@@ -135,7 +135,7 @@
 | `lib/core/uptime.js` | `hasState` | `stateRoot` | 变量 fs \| boolean |  |
 | `lib/core/uptime.js` | `renderSpan` | `span` | 数组 |  |
 | `lib/index.js` | `apply` | `ctx, injectedConfig` | 变量 ctx \| undefined \| 调用 guard(execution, decision)(…) \| 变量 decision | 是 |
-| `lib/index.js` | `loadConfig` | `raw` | 对象 |  |
+| `lib/index.js` | `loadConfig` | `raw` | 变量 config |  |
 | `lib/panel.js` | `panelHTML` | `options = {}` | string |  |
 | `lib/tools.js` | `buildToolDefinitions` | `deps` | 调用 unresolvedL2(stateRoot, { limit: full ? (…) \| 数组 \| 调用 consistency(stateRoot)(…) \| 数组（变量名 out） | 是 |
 

@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.33] — 2026-11-30
+
+- 修复完整页白屏：client.js 把 derive() 的局部函数 spanText 裸用（漏 d. 前缀），loading 首帧不走到、数据到达后才抛 ReferenceError，React 卸载整树；已补 ready 态渲染测试（桩加渲染循环）。显示名「智囊」→「小智」（囊字 22 画在 18px 行高糊成一团，字体本身无问题）。侧栏图标改外环+中心点靶心。第 20 轮：配置项类型校验，字符串 "false" 不再被当成开闸。
+
 ## [0.3.32] — 2026-11-30
 
 - 第19轮：①轮转清单里写着已改名的 hypotheses 键，LAYOUT 查不到就 continue，evidence-ledger.jsonl（3913 行）从改名起一次都没轮转过；缺键改 warn + 加守卫测试 ②rotateJsonl 读在锁外、写才进锁，与 driver.js 丢更新同形，维护撞上别的进程 append 会覆盖那一行；整段 withLockRetry + rewriteJsonlUnlocked
