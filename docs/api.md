@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-30T14:52:03.361Z｜文件 19 个｜导出 124 个
+生成时间：2026-11-30T15:18:50.012Z｜文件 20 个｜导出 125 个
 
 ## 速查表（按文件）
 
@@ -129,6 +129,7 @@
 | `lib/core/store.js` | `withLockRetry` | `lock, fn, { tries = 10, waitMs = 50 } = {}` | 数组（变量名 result） |  |
 | `lib/core/store.js` | `writeAtomic` | `file, text` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `writeJson` | `file, value` | 无 return（可能抛异常或纯副作用） | 是 |
+| `lib/core/time.js` | `fmtLocalTime` | `iso, { seconds = false, dateOnly = false } = {}` | string \| 调用 String(iso)(…) \| 变量 day |  |
 | `lib/core/triage.js` | `renderReview` | `result` | 变量 lines |  |
 | `lib/core/triage.js` | `renderTriage` | `result` | string \| 数组 |  |
 | `lib/core/uptime.js` | `fmtSpan` | `ms` | string |  |

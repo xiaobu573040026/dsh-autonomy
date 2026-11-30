@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.35] — 2026-11-30
+
+- 第23轮：状态里全是 UTC ISO，而展示层 7 处 slice(0,19).replace(T,空格) 把它当本地显示 —— UTC+8 下自检标题把下午 15:31 写成 07:31，跨日差一天，且同一份报告里有的标了 UTC 有的没标。新增 lib/core/time.js 作为时间展示唯一出口（fmtLocalTime / fmtSpan / localZoneLabel），约定存储一律 UTC、展示一律本地并注明；report 与 uptime 的（UTC）改为（本地时间，存储仍是 UTC）；补 test/time.test.mjs 6 条（含源码守卫：lib/ 与 bin/ 再出现假本地截断即失败）。
+
 ## [0.3.34] — 2026-11-30
 
 - 第21轮：rotateJsonl 整段进锁、先写新内容再归档、readJsonl 对 ENOENT 重读一次，轮转窗口期不再把有数据读成 0 条。第22轮：readJsonl 额外返回 badLines，rotateJsonl/mutateJsonl 把解析失败的原始行原样搬回文件末尾并报出条数——此前每 5 分钟一次的轮转会把这些坏行从磁盘上永久抹掉，既不报错也不留痕。

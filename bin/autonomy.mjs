@@ -17,6 +17,7 @@ import { resolveStateDir, dirSize, at, LAYOUT, migrateLegacyFiles, readJson, rea
 import { loadAnchors, consistency, factConflicts, linkedFrom, renderAnchorsMarkdown, supersedeAnchor } from "../lib/core/anchors.js";
 import { loadPending, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { abandonedReview, renderReview, triagePending, renderTriage } from "../lib/core/triage.js";
+import { fmtLocalTime } from "../lib/core/time.js";
 import { buildPack, mergePack, readPackFile, renderPack, writePackFile } from "../lib/core/pack.js";
 import { buildReport, renderReport } from "../lib/core/report.js";
 import { renderSpan, runtimeSpan } from "../lib/core/uptime.js";
@@ -342,7 +343,7 @@ function main() {
       }
       for (const row of pending) {
         emit(
-          `\n${row.id}  ${row.outcome}  (${row.tool})  出现 ${row.occurrences} 次  已挂 ${fmtSpan(validitySpan(row))}（自 ${String(validityOf(row).from ?? "—").slice(0, 16).replace("T", " ")}）\n  ${row.hypothesis}\n  必须测：${(row.mustTest ?? []).join("；")}\n  原始输出：\n${String(row.head ?? "").split("\n").map((l) => `    ${l}`).join("\n")}\n`,
+          `\n${row.id}  ${row.outcome}  (${row.tool})  出现 ${row.occurrences} 次  已挂 ${fmtSpan(validitySpan(row))}（自 ${fmtLocalTime(validityOf(row).from)}）\n  ${row.hypothesis}\n  必须测：${(row.mustTest ?? []).join("；")}\n  原始输出：\n${String(row.head ?? "").split("\n").map((l) => `    ${l}`).join("\n")}\n`,
         );
       }
       return;

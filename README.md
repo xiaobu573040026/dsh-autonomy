@@ -206,7 +206,8 @@ node --test test/selfaudit.test.mjs  # 自检十一项口径，22 个用例（�
 node --test test/recalllog.test.mjs  # 召回日志回填，6 个用例（写锚点即回填「用上了」/ 幂等 / 只回填最近 400 条窗口 / 脏 id 不污染 / 文件缺失不抛）
 node --test test/report.test.mjs     # 交接报告七节齐全 + 纯读不改文件 + 空库不编造「最久一条」+ 与 pending 同口径，6 个用例
 node --test test/uptime.test.mjs      # 运行跨度：空库=empty / 不足 1 小时=short / 注册缺工具=unverified，5 个用例
-node --test test/state-files.test.mjs # 状态文件坏行巡检：半行 JSON / 非 JSON / 整个文件读不出（EISDIR）都算坏，好行仍要读出来，5 个用例
+node --test test/state-files.test.mjs # 状态文件坏行巡检：半行 JSON / 非 JSON / 整个文件读不出（EISDIR）都算坏，好行仍要读出来；轮转与改写不许把坏行吃掉，9 个用例
+node --test test/time.test.mjs # 时间口径：存储 UTC / 展示本地，源码里再出现「假本地截断」就失败，6 个用例
 node --test test/verify-coverage.test.mjs  # 覆盖守卫：test/ 下每个测试文件都必须在 verify 链里，且链里没有重复步骤，3 个用例
 node --test test/gate-observational.test.mjs # 只读判定与自适应降噪，9 个用例（ops_grep 放行 / ops_bash 仍拦 / 未知工具默认放 / isExempt 归一化 / 无假设不拦 / 首次重跑仍拦 / 拦过 2 次降 level / 换命令不受影响 / noiseAfter 可调）
 node --test test/contradictions.test.mjs # 同概念不同说法的机械判据，6 个用例（同标题 fact 差异大 / 同标题 fact 一样不报 / 共享 2 词才报 / 已撤不参与 / conflicts 落盘 / 相似度边界）
