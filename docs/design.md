@@ -360,6 +360,7 @@ kb/ANCHORS.generated.md  锚点人读视图
 - 事故现场：旧实现拿同一个 pins 交集同时干这两件事，`"必须"` 一个词就覆盖了 **372 条**；标称 454 条覆盖里 **218 条**拿不出凭据，保真度虚高近一倍（12.6% → 实际 6.5%）。
 - 所以 KPI 给两档：`fidelity`（硬，只认 `coveredVia:"callId"` 或「非通用 pin 命中」｜**6.5%**）、`fidelityLoose`（宽，含无凭据的历史标记｜12.6%），并单列 `coverage.claimedButWeak`（**218**）——被虚高过的那部分必须被点名，不许悄悄留着。
 - 覆盖记录写 `coveredVia: "callId" | "pins"` 与 `coveredPins`（哪几个 pin 认领的）。**没有证据的覆盖等于没覆盖。**
+- **四个出口必须同口径（2026-11-30 第十二轮审查补的真缺陷）**：同一个保真度会在四处显示——`autonomy_state` 工具文本、独立控制台卡片（`lib/panel.js`）、CLI `status` 摘要（`bin/autonomy.mjs`）、插件内嵌页（`lib/client.js`）。v0.3.23 改口径时只在后两处说了「其中 N 条拿不出凭据」，面板与 CLI 仍只写「标称 454」——只读卡片或只 tail 一行的人会把它当成"已经证明"。现在四处一律带 `claimedButWeak`，并由 `test/panel-theme.test.mjs` 的「四处显示必须同口径」源码守卫锁住（少一处直接 FAIL），`test/panel-behavior.test.mjs` 另有一条假 DOM 断言「卡片注释里出现『其中 6 条无凭据』」。
 
 **可压**：可重跑的输出（`ls`、`git status`）、无 pin 的长文本。
 

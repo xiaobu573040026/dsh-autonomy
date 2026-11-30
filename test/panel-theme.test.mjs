@@ -37,3 +37,23 @@ test("状态色与代码块底色走变量，不散落写死的 rgba", () => {
   const strays = [...tail.matchAll(/#0f1115|#171a21|#0b0d11|rgba\(15,17,21/g)].map((m) => m[0]);
   assert.deepEqual(strays, [], `:root 之外不允许再写死深色底，发现：${strays.join(" ")}`);
 });
+
+test("同一个保真度数字在四处显示必须同口径：硬覆盖为主，无凭据的标称要说出来", () => {
+  // 事故背景（第十二轮审查）：v0.3.23 把 fidelity 改成「只认硬覆盖」并新增 claimedButWeak，
+  // 当时只在工具输出与内嵌页里说了「其中 N 条拿不出凭据」，独立面板与 CLI status 摘要仍只写
+  // 「标称 454」——同一个指标四个出口三种口径。少说一句就等于说错一句（与 A-DSH98 同源）。
+  const root = path.dirname(HERE);
+  const spots = {
+    "lib/tools.js": "autonomy_state 工具输出",
+    "lib/panel.js": "独立控制台卡片",
+    "bin/autonomy.mjs": "CLI status 摘要",
+    "lib/client.js": "插件内嵌页",
+  };
+  for (const [file, label] of Object.entries(spots)) {
+    const src = fs.readFileSync(path.join(root, file), "utf8");
+    assert.ok(
+      src.includes("claimedButWeak"),
+      `${label}（${file}）必须把「标了覆盖但拿不出凭据」的条数说出来，否则同一个保真度在别处会被读成"已经被证明"`,
+    );
+  }
+});

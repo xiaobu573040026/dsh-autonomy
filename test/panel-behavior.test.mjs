@@ -99,7 +99,16 @@ const GOOD_STATE = {
     { id: "O-002", status: "done", title: "八模块落地" },
   ],
   pending: [{ id: "H-001", tool: "pwsh", outcome: "error", signals: ["exit:1"], head: "boom" }],
-  kpi: { fidelity: 0.425, unpinnableTotal: 40, covered: 17, uncovered: [], byTool: {} },
+  kpi: {
+    fidelity: 0.425,
+    fidelityLoose: 0.62,
+    unpinnableTotal: 40,
+    covered: 17,
+    coveredHard: 11,
+    coverage: { byCallId: 3, byPins: 8, legacyNoEvidence: 0, claimedButWeak: 6 },
+    uncovered: [],
+    byTool: {},
+  },
   pinned: { count: 3, total: 5, text: "- 约束一\n- 约束二" },
   registration: { total: 8, ok: ["a"], failed: [] },
   tools: { entries: { pwsh: { calls: 3, ok: 1, fail: 2, successRate: 0.33, verdict: "flaky", failureModes: ["error:exit:1"] } } },
@@ -122,6 +131,11 @@ const GOOD_STATE = {
   check("闸门开启时打 ok 徽标", els.get("badges").innerHTML.includes("闸门开启"), els.get("badges").innerHTML.slice(0, 120));
   check("未决假设条数出现在徽标里", els.get("badges").innerHTML.includes("未决假设 1 条"), els.get("badges").innerHTML.slice(0, 200));
   check("保真度按百分比显示（0.425 → 42.5%）", els.get("cards").innerHTML.includes("42.5%"), els.get("cards").innerHTML.slice(0, 300));
+  check(
+    "标称覆盖里有多少条拿不出凭据，面板也要说出来（只写「标称 17」会让看卡片的人当成已证明）",
+    els.get("cards").innerHTML.includes("其中 6 条无凭据"),
+    els.get("cards").innerHTML.slice(0, 460),
+  );
   check("卡片里出现目标与锚点数字", els.get("cards").innerHTML.includes(">12<") || els.get("cards").innerHTML.includes("12"), els.get("cards").innerHTML.slice(0, 200));
   check("L2 区列出去补的那一条", els.get("l2").innerHTML.includes("compress"), els.get("l2").innerHTML.slice(0, 150));
   check("L2 区写明补法（带 sourceCallId）", els.get("l2").innerHTML.includes("sourceCallId"), els.get("l2").innerHTML.slice(0, 300));

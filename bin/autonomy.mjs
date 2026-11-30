@@ -223,7 +223,7 @@ function main() {
       emit(
         `保真度    ${
           typeof kpi?.fidelity === "number"
-            ? `${(kpi.fidelity * 100).toFixed(1)}%（不可压 ${kpi.unpinnableTotal} 条，硬覆盖 ${kpi.coveredHard}，标称 ${kpi.covered}）`
+            ? `${(kpi.fidelity * 100).toFixed(1)}%（不可压 ${kpi.unpinnableTotal} 条，硬覆盖 ${kpi.coveredHard}，标称 ${kpi.covered}${kpi.coverage?.claimedButWeak > 0 ? `，其中 ${kpi.coverage.claimedButWeak} 条无凭据` : ""}）`
             : "—"
         }\n`,
       );
