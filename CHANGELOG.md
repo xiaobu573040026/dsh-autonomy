@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.28] — 2026-11-30
+
+- 第15轮审查：状态文件坏行巡检。readJsonl 一直老实返回 skipped，但 14 个调用点（gate/catalog/driver/economics/kb/pack/recalllog/report/tools）全把它丢了——半行 JSON 会让条目静默消失，保真度算出假值、闸门少一条记录，而所有出口都说正常。新增 readJsonlHealth 巡检 7 个 JSONL（坏行+整个文件读不出都算坏），自检加第 11 项「状态文件有坏行」（恒为 bad），自检从十项变十一项；report 段落标题去掉写死的数量（A-118）。
+
 ## [0.3.27] — 2026-11-30
 
 - 第14轮审查：triage 三处裸取 row.tool 没走 canonicalToolName——真机 pending 里 ops_bash(97)/bash(2) 两种写法并存，gates 只记 ops_bash(2047)，那 2 条永远匹配不到成功样本、被判「要人看现场」。三处已归一化，加双向守卫测试（ops_bash↔bash 都要能匹配）；design 补上「判据粒度只到工具名，且工具名必须先归一化」。

@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-30T08:17:45.285Z｜文件 19 个｜导出 122 个
+生成时间：2026-11-30T09:15:33.823Z｜文件 19 个｜导出 123 个
 
 ## 速查表（按文件）
 
@@ -110,7 +110,7 @@
 | `lib/core/selfaudit.js` | `abandonedVerdict` | `summary` | string \| 变量 suspicious |  |
 | `lib/core/selfaudit.js` | `auditReminder` | `result, { maxItems = 3 } = {}` | null \| 变量 lines |  |
 | `lib/core/selfaudit.js` | `renderAudit` | `result` | 变量 lines |  |
-| `lib/core/selfaudit.js` | `selfAudit` | `stateRoot, opts = {}` | boolean \| 需读源码 \| 对象字面量 \| { ts, checks, score, verdict } |  |
+| `lib/core/selfaudit.js` | `selfAudit` | `stateRoot, opts = {}` | boolean \| 需读源码 \| 对象字面量 \| { ts, checks, score, verdict, stateFiles } |  |
 | `lib/core/state.js` | `buildState` | `stateRoot, config = {}` | 对象字面量 \| null |  |
 | `lib/core/store.js` | `appendJsonl` | `file, record` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `at` | `stateRoot, ...parts` | 变量 path |  |
@@ -119,6 +119,7 @@
 | `lib/core/store.js` | `mutateJsonl` | `file, mutate` | 调用 withLockRetry(path.join(path.dirname(fil(…) \| { changed, false, count } \| { changed, true, count } | 是 |
 | `lib/core/store.js` | `readJson` | `file, fallback` | { value, fallback, corrupt, false } \| { value, corrupt, false } \| { value, fallback, corrupt, true, error } |  |
 | `lib/core/store.js` | `readJsonl` | `file, limit = Infinity` | { rows, skipped } \| { rows, out, skipped } |  |
+| `lib/core/store.js` | `readJsonlHealth` | `stateRoot` | 对象字面量 |  |
 | `lib/core/store.js` | `resolveStateDir` | `{ stateDir, packageRoot }` | 变量 path |  |
 | `lib/core/store.js` | `rewriteJsonl` | `file, rows` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `rotateJsonl` | `file, { keep = 4000, archiveFile = null } = {}` | { rotated, kept, archivedTo, null } \| { rotated, cut, kept, archivedTo, target } | 是 |

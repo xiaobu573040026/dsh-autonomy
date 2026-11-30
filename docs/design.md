@@ -459,10 +459,47 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 - `compactPending` 依赖 `status !== "open"` —— 如果将来加了新状态（如 `deferred`），会被当已关闭归档。
 - 5 分钟节流意味着密集调用期间 `.state` 仍会短时膨胀（这是刻意的：维护不能抢热路径）。
 
+### 2.11 状态文件健康（第 15 轮审查补，2026-11-30）
+
+审的问题：**状态文件被写坏 / 被外部改动时，系统是响亮失败还是静默降级？**
+
+事故现场：`readJsonl` 一直老实返回 `{ rows, skipped }`，`bin/api-report.mjs` 的 API 文档甚至明文写着
+「`skipped > 0` 表示有坏行，**必须报出来**，静默跳过等于把损坏伪装成干净」——但 14 个调用点
+（gate / catalog / driver / economics / kb / pack / recalllog / report / tools）全都把 `skipped`
+解构掉了。对比 `readJson` 的 `corrupt`：它一直有人用（`anchors.js:117` 损坏就重建索引、
+`state.js:79` 记 `registrationReadFailed`、`verify-host.mjs` 打印「⚠ 文件损坏，已退回 fallback」）。
+JSONL 这边从来没有这道闸。
+
+后果不是「读不出来」，而是**读得出来、但少了几行却没人知道**：半行 JSON（手改坏、磁盘满截断、
+进程被杀）会让条目静默消失，保真度算出假值、闸门少一条记录、锚点少一条边，而所有出口都说「正常」。
+
+修法分三层，缺一层就还是假绿：
+
+1. **底层**：`readJsonl` 继续返回 `{ rows, skipped }`（行为不变，`fuzz-state` 早就锁住了
+   「坏行跳过并如实计数」——但那是在测返回值，不是在测有谁看返回值）。
+2. **出口**：新增 `readJsonlHealth(stateRoot)`（`lib/core/store.js`）遍历 `LAYOUT` 里全部 `.jsonl`，
+   给出 `checked / corrupt / totalSkipped / ok`。整个文件读不出来（`EISDIR`、被占用）也算坏 ——
+   它和「文件里没数据」是两件事。
+3. **报告**：自检第 ⑪ 项「状态文件有坏行」，severity 恒为 `bad`，`items` 点名哪个文件、坏几行、
+   还能读几行。自检从十项变十一项（标题里的数量已按 A-118 去掉，`## 1. 自检` 不再写死）。
+
+实测（2026-11-30 17:2x，真库）：`· 状态文件有坏行：7 个 JSONL 全部可读（坏行 0）`，
+小结「0 项必须处理 / 0 项该补 / **11 项干净**」。当前确实没有坏行（`appendJsonl` 的
+「上一行没换行就先补一个」与 `writeAtomic` 的 tmp+rename 是有效的），但这不等于以后不会有 ——
+这条检查的意义不是「文件坏了要修」，而是**坏了以后有没有人知道**。
+
+**失效模式**：
+
+- 只能发现「解析失败」的坏行，发现不了「解析成功但形状不对」（`{}`、`123`、字段缺失）——
+  下游会把它们当正常行读，然后 `row.status` 是 `undefined`。这是下一轮的事。
+- 只查 `LAYOUT` 里登记过的文件；新增状态文件若忘记登记，它坏掉不会被这条看见
+  （`verify-coverage` 目前没有「每个 jsonl 都必须在 LAYOUT 里」的守卫）。
+- 自检是纯读的，坏行不会被自动修：修数据是人或 `migrate` 的事（自动修等于替人猜）。
+
 ### 交接报告（report，2026-11-30）
 
 `lib/core/report.js` 把「这套机制现在处于什么状态、凭什么这么说」打成一份 Markdown，六节：
-自检十项 / 假设分诊 / 未决假设（含最久一条挂了多久）/ 目标栈 / 锚点网络（按域、类型、
+自检十一项 / 假设分诊 / 未决假设（含最久一条挂了多久）/ 目标栈 / 锚点网络（按域、类型、
 置信度）/ 数据体量。入口三个：`autonomy_report` 工具、`node bin/autonomy.mjs report [--out f.md]`、
 面板读同一份 `buildState`。
 
@@ -576,7 +613,7 @@ system-versioned tables、Datomic 的 datoms（断言带 tx，历史不可变只
 **自检模块（self-audit，2026-11-29）**：前面的模块都在"记录"，没有模块回答
 「这套机制本身现在有没有在骗自己」。存量指标看不出来 —— 锚点 206 条、未决 0 条、
 闸门 4000 次判定，数字都好看，但 137 条 L2 欠账正躺在库里。`lib/core/selfaudit.js`
-因此提供十项**主动巡检**（对应 SRE 的黄金信号与错误预算、`dsh doctor` 式的自检、
+因此提供十一项**主动巡检**（对应 SRE 的黄金信号与错误预算、`dsh doctor` 式的自检、
 chaos engineering 的"主动去找故障"而不是等告警）：
 
 1. **L2 欠证据**：只算 `irreversible` / `self-claimed` / `conflicts-with-anchor` 三类
