@@ -293,3 +293,30 @@ test("「静默多久」与「挂了多久」是两个量，默认值只能有�
   assert.match(triageSrc, /静默/, "triage 的措辞应当用「静默」（多久没再出现）");
   assert.match(auditSrc, /存活时长/, "selfaudit 的措辞应当用「存活时长」（从创建到现在）");
 });
+
+test("工具名两种写法必须归一化：ops_bash 的成功样本要能关掉 tool=bash 的假设", () => {
+  // 第 14 轮审查抓到的真缺陷：triage 三处都裸取 row.tool，没走 judge.js 的 canonicalToolName。
+  // 真机实测 pending 里同时有 ops_bash(97) 与 bash(2)，gates 里只有 ops_bash(2047) ——
+  // 那 2 条永远匹配不到成功样本，会被判「要人看现场」，而实际上它们之后的成功调用有两千次。
+  const pending = [
+    { id: "H-alias", status: "open", tool: "bash", createdAt: "2026-11-30T00:00:00.000Z", lastSeen: "2026-11-30T00:00:00.000Z" },
+  ];
+  const gates = [
+    { tool: "ops_bash", outcome: "ok", ts: "2026-11-30T01:00:00.000Z" },
+    { tool: "ops_bash", outcome: "ok", ts: "2026-11-30T02:00:00.000Z" },
+  ];
+
+  const r = triagePending({ pending, gates, records: [], now: new Date("2026-11-30T03:00:00.000Z") });
+  assert.equal(r.summary.refutable, 1, `ops_bash 的 2 次成功必须能关掉 tool=bash 的假设，实际 refutable=${r.summary.refutable}`);
+  assert.equal(r.summary.escalate, 0, "归一化之后不该再落到「要人看现场」");
+  assert.equal(r.autoResolvable[0].tool, "bash", "报出来的应是规范名（两种写法都归一成 bash）");
+
+  // 反向也要成立：pending 写 ops_bash、gates 写 bash。
+  const r2 = triagePending({
+    pending: [{ id: "H-alias2", status: "open", tool: "ops_bash", createdAt: "2026-11-30T00:00:00.000Z" }],
+    gates: [{ tool: "bash", outcome: "ok", ts: "2026-11-30T01:00:00.000Z" }],
+    records: [],
+    now: new Date("2026-11-30T03:00:00.000Z"),
+  });
+  assert.equal(r2.summary.refutable, 1, "反方向同样必须归一化");
+});

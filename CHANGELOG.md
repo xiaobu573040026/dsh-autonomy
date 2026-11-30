@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.27] — 2026-11-30
+
+- 第14轮审查：triage 三处裸取 row.tool 没走 canonicalToolName——真机 pending 里 ops_bash(97)/bash(2) 两种写法并存，gates 只记 ops_bash(2047)，那 2 条永远匹配不到成功样本、被判「要人看现场」。三处已归一化，加双向守卫测试（ops_bash↔bash 都要能匹配）；design 补上「判据粒度只到工具名，且工具名必须先归一化」。
+
 ## [0.3.26] — 2026-11-30
 
 - 第13轮审查：①静默窗口(12h,会真关)与存活时长(3d,只提醒)是两个量，常量收敛到 triage.js 单一来源，标题分别改「静默」/「存活时长」②audit 小结原来只报计数，读者只能猜——现在把待补项标题直接列出来（我自己就猜错过一次：以为是 triage 积压，实际是知识库空）③按 audit 建议补 android-kernel(A-022/A-065)与 general(A-130) 知识库分片，自检十项首次全清
