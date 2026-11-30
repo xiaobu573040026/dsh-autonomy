@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.32] — 2026-11-30
+
+- 第19轮：①轮转清单里写着已改名的 hypotheses 键，LAYOUT 查不到就 continue，evidence-ledger.jsonl（3913 行）从改名起一次都没轮转过；缺键改 warn + 加守卫测试 ②rotateJsonl 读在锁外、写才进锁，与 driver.js 丢更新同形，维护撞上别的进程 append 会覆盖那一行；整段 withLockRetry + rewriteJsonlUnlocked
+
 ## [0.3.31] — 2026-11-30
 
 - 第16轮：解析成功但形状不对的行（{}、{id:null}、["a"]）也会静默消失，readJsonlHealth 一并统计 badShape，自检第11项分开报。第17轮：driver.js 的 setObjective/updateObjective/tick 是读全量→改→写全量且锁只包住最后一笔写，实测12个并发进程只留下11条 note；改走 store.js 早有的 mutateJsonl / withLockRetry，补 test/concurrency.test.mjs 第4段（12进程各加一条 note，一条不许丢）

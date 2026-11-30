@@ -453,9 +453,19 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 
 **不变式**：归档 + 主文件 = 原始行数。s8 段 1 直接断言这一条 —— 少一行就是静默丢数据。
 
+> **这张表在 2026-11-30 之前是假的（第 19 轮）**：`lib/index.js` 的轮转清单写的是
+> `["hypotheses", 4000]`，而那个键早在改名时变成了 `evidenceLedger`。`LAYOUT["hypotheses"]`
+> 是 `undefined`，被 `if (!fileName) continue` 静默跳过 —— 于是 `evidence-ledger.jsonl`
+> （当时 3913 行、还在涨）从改名那天起一次都没轮转过，而 gates / events 照常轮转，
+> 所有出口看上去都「维护在跑」。修法不只是改对键名：缺键现在会 warn，
+> 并且 `test/state-files.test.mjs` 加了一条守卫，把清单里每个键拿去 `LAYOUT` 里查。
+> 教训：**文档写「由 X 轮转」不等于 X 真的轮转了；清单里的名字是最容易悄悄漂移的东西。**
+
 **失效模式**：
 
 - 归档文件自己无界增长 —— 目前只保证主文件有界，归档是「冷存储」，靠人/外部工具清理。
+- **轮转清单键名漂移**（2026-11-30 实际发生）：清单里写了一个 `LAYOUT` 里不存在的键，`continue` 把它跳过，那一类文件从此只涨不减，而且没有任何出口说一句。现在缺键会 warn + 有测试守卫。
+- **`rotateJsonl` 的读-改-写必须整段在锁内**：原来是「锁外读 → 由 `rewriteJsonl` 取锁写」，与 `driver.js` 那个丢更新同形；维护撞上另一个进程 append 时，那一行会被 rewrite 覆盖。现在整段 `withLockRetry`，锁内写回走 `rewriteJsonlUnlocked`（不重复取锁）。
 - `compactPending` 依赖 `status !== "open"` —— 如果将来加了新状态（如 `deferred`），会被当已关闭归档。
 - 5 分钟节流意味着密集调用期间 `.state` 仍会短时膨胀（这是刻意的：维护不能抢热路径）。
 

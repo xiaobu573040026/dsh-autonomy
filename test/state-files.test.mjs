@@ -105,3 +105,56 @@ test("干净状态时自检这一项是 ok，不制造噪声", () => {
   assert.equal(check.count, 0);
   assert.match(check.detail, /个 JSONL 全部可读（解析失败 0、形状异常 0）/);
 });
+
+// 第 19 轮（2026-11-30）：轮转清单里写着一个不存在的键，被 `if (!fileName) continue` 静默跳过。
+//
+// 现场：lib/index.js 的 runMaintenance 写的是 ["gates", 4000], ["events", 1500],
+// ["hypotheses", 4000] —— 而 hypotheses 早在改名时就变成 evidenceLedger 了。
+// LAYOUT["hypotheses"] 是 undefined，于是 evidence-ledger.jsonl（当时 3913 行）从改名那天起
+// 一次都没轮转过。gates / events 照常轮转，所有出口都显示「维护在跑」，看不出少了一件事。
+//
+// 这条测试盯的不是「轮转逻辑对不对」，而是「清单里的名字还对不对」——键名漂移比逻辑错误更安静。
+test("轮转清单里的每个键都必须真的存在于 LAYOUT（键名漂移会被静默跳过）", () => {
+  const src = fs.readFileSync(path.resolve(import.meta.dirname, "../lib/index.js"), "utf8");
+  const block = src.match(/for \(const \[key, keep\] of \[([\s\S]*?)\]\]\) \{/);
+  assert.ok(block, "找不到 runMaintenance 里的轮转清单——如果它被重写了，这条守卫要跟着改");
+
+  // 注意别要求结尾的 `]`：上面那次 capture 只到 `["evidenceLedger", 4000`（最后的 `]]` 被
+  // 正则自己吃掉了），写成 `\[\s*"key"\s*,\s*\d+\s*\]` 会漏掉最后一项 —— 我第一版就是这么错的，
+  // 于是断言「只解析出 2 项」，差点以为源码没改。
+  const keys = [...block[1].matchAll(/"([A-Za-z0-9_]+)"\s*,\s*\d+/g)].map((m) => m[1]);
+  assert.ok(keys.length >= 3, `清单只解析出 ${keys.length} 项：${keys.join("、")}`);
+
+  for (const key of keys) {
+    assert.ok(
+      LAYOUT[key],
+      `轮转清单里的键 "${key}" 在 LAYOUT 里不存在（现在叫：${Object.keys(LAYOUT).join(" / ")}）—— ` +
+        `它会被 if (!fileName) continue 静默跳过，那一类文件从此只涨不减`,
+    );
+  }
+
+  // evidence-ledger 是最容易被漏掉的那个：它改名过，而且涨得最快。
+  assert.ok(
+    keys.includes("evidenceLedger"),
+    `轮转清单里没有 evidenceLedger（现为 ${keys.join("、")}）—— 判定账本只增不删，必须轮转`,
+  );
+});
+
+// 第 19 轮（2026-11-30）：rotateJsonl 原来是「锁外读 → 再由 rewriteJsonl 取锁写」，
+// 与 driver.js 那个丢更新同形。维护每 5 分钟跑一次，撞上别的进程 append 就会覆盖掉那一行。
+// 这属于并发，纯单测测不出来，所以这里锁一条**结构**：已经在锁里的路径不许再自己去取锁。
+test("rotateJsonl 整段在锁内，且不再嵌套调用会自己取锁的 rewriteJsonl", () => {
+  const src = fs.readFileSync(path.resolve(import.meta.dirname, "../lib/core/store.js"), "utf8");
+  const start = src.indexOf("export function rotateJsonl(");
+  assert.ok(start >= 0, "找不到 rotateJsonl");
+  const end = src.indexOf("export function rewriteJsonl(", start);
+  const block = src.slice(start, end < 0 ? src.length : end);
+
+  assert.match(block, /withLockRetry\(/, "rotateJsonl 必须整段进锁（读也在锁内），否则并发 append 的行会被 rewrite 覆盖");
+  assert.doesNotMatch(
+    block,
+    /^\s*rewriteJsonl\(/m,
+    "rotateJsonl 里不许直接调 rewriteJsonl —— 它自己会取锁，而这里已经在锁里；且它写回的是一份旧快照",
+  );
+  assert.match(block, /rewriteJsonlUnlocked\(/, "锁内写回要用 rewriteJsonlUnlocked（不取锁的版本）");
+});

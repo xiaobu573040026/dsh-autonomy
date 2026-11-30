@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-30T10:39:49.668Z｜文件 19 个｜导出 124 个
+生成时间：2026-11-30T12:19:16.030Z｜文件 19 个｜导出 124 个
 
 ## 速查表（按文件）
 
@@ -122,7 +122,7 @@
 | `lib/core/store.js` | `readJsonlHealth` | `stateRoot` | 对象字面量 |  |
 | `lib/core/store.js` | `resolveStateDir` | `{ stateDir, packageRoot }` | 变量 path |  |
 | `lib/core/store.js` | `rewriteJsonl` | `file, rows` | 无 return（可能抛异常或纯副作用） | 是 |
-| `lib/core/store.js` | `rotateJsonl` | `file, { keep = 4000, archiveFile = null } = {}` | { rotated, kept, archivedTo, null } \| { rotated, cut, kept, archivedTo, target } | 是 |
+| `lib/core/store.js` | `rotateJsonl` | `file, { keep = 4000, archiveFile = null } = {}` | 调用 withLockRetry(path.join(path.dirname(fil(…) | 是 |
 | `lib/core/store.js` | `rowShapeProblems` | `row, keys` | 数组 \| 变量 keys |  |
 | `lib/core/store.js` | `withLock` | `stateRoot, fn` | 调用 withLockPath(path.join(stateRoot, ".lock(…) |  |
 | `lib/core/store.js` | `withLockPath` | `lock, fn` | { ran, false, reason } \| { ran, true, value } | 是 |
