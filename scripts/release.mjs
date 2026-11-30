@@ -311,9 +311,14 @@ if (rm && token) {
   if (assets.ok) {
     for (const a of await assets.json()) {
       if (a.name === zipName) {
-        await ghFetch(`https://api.github.com/repos/${owner}/${repo}/releases/assets/${a.id}`, { method: "DELETE", headers: H, signal: AbortSignal.timeout(20000) });
+        // 删旧资产失败不该让整步崩（下一次上传会 422 自己报出来），但也不能一声不吭：
+        // 2026-11-30 审查「失败被读成成功」时发现这里连 4xx 的返回值都没看过。
+        const del = await ghFetch(`https://api.github.com/repos/${owner}/${repo}/releases/assets/${a.id}`, { method: "DELETE", headers: H, signal: AbortSignal.timeout(20000) });
+        if (!del.ok && del.status !== 204) log(`警告：删旧资产 ${a.name} 返回 HTTP ${del.status}（继续，上传那一步会自己报错）`);
       }
     }
+  } else {
+    log(`警告：取资产列表返回 HTTP ${assets.status}，跳过「删同名旧资产」（若真的重名，上传会 422 报出来）`);
   }
   const upload = await ghFetch(`https://uploads.github.com/repos/${owner}/${repo}/releases/${rel.id}/assets?name=${encodeURIComponent(zipName)}`, {
     method: "POST",
