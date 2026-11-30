@@ -422,9 +422,22 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 - 未知数字渲染成 `—` 而不是 `0`。0 是一个断言，没读到就没资格下。
 - 无外链 CSS/JS、无构建工具（手写 `React.createElement`，不用 JSX），确保离线可用且不引入工具链依赖。
 
-**怎么测的**（`test/client.test.mjs`，13 条）：载荷本质是普通函数，`new Function("window", src)` 就能执行并接住 payload；桩 React（`createElement` 收树、`useState` 收 setter、`useEffect` 立即执行）驱动组件；假 slots 服务驱动 generator 跑 `apply()`。于是可以在没有浏览器的情况下断言：注册了哪三槽（侧栏 / main / 详情卡）、侧栏 `label` 是函数且返回「小智」、main 页 key 为包名、别人插件页是否返回 null、`fetch` 打到哪个 URL 带什么参数、HTTP 500 与 `{error}` 200 是否都进 `failed`、未知指标是否渲染成破折号。
+**怎么测的**（`test/client.test.mjs`，27 条）：载荷本质是普通函数，`new Function("window", src)` 就能执行并接住 payload；桩 React（`createElement` 收树、`useState` 收 setter、`useEffect` 立即执行）驱动组件；假 slots 服务驱动 generator 跑 `apply()`。于是可以在没有浏览器的情况下断言：注册了哪三槽（侧栏 / main / 详情卡）、侧栏 `label` 是函数且返回「小智」、main 页 key 为包名、别人插件页是否返回 null、`fetch` 打到哪个 URL 带什么参数、HTTP 500 与 `{error}` 200 是否都进 `failed`、未知指标是否渲染成破折号。
+
+**2026-12-01 加的渲染循环**：早先的桩 `useState` 只 `return [initial, setter]`、setter 只 push 不重渲染，于是**永远停在 loading 首帧**，`ready` 分支的代码一行都没被执行过 —— 真机白屏（`spanText` 少了 `d.` 前缀）就是这么漏掉的。现在 `makeRenderLoop()` 带 hooks 运行时（共享 `hookSlots` + `hookIndex` + `dirty` + effects 队列，渲染后跑 effects、等 30ms 看 dirty 决定是否重渲染，最多 8 轮），`renderSlotToStable()` 用 `assert.doesNotThrow` 包住每一轮渲染：抛错就是真机白屏，测试必须红。注意 `runEffects` 里要把 `setInterval` 换成 `() => 0`，否则测试挂住（第一次没换，120 秒超时）。
 
 > 踩到的坑：组件 `useEffect` 里 `setInterval` 轮询，桩 `useEffect` 直接执行 `fn()` 而没人调 cleanup → `node --test` 挂死 120 秒（转到后台任务才看见）。修法是在执行 `fn` 的这段时间里把 `setInterval`/`clearInterval` 换成空壳，`fn` 返回后再换回来。
+
+**界面第二版（2026-12-01）：把沉默也算成一种错误**。第一版解决「看不见」，第二版解决「看见了但被误导」，四处属同一类：界面没撒谎，只是没说完整。
+
+| 现象 | 之前 | 现在 |
+|---|---|---|
+| 目标栈只画最近 12 条、未决假设 15 条、工具 24 条 | 不说明，用户以为库里就这么多 | 分区顶部写「共 N 个目标，这里只画最近 12 条（完整清单在 CLI）」 |
+| 全新安装：一条锚点、一次判定都没有 | 六张卡六个 0 / —，没人解释 | 顶部一条说明「这不是坏了，用几轮会长出来；不预填示例数据」 |
+| 保真度分母为 0 | 卡片注释仍写「硬覆盖 / 不可压」 | 改「还没有不可压条目，谈不上保真度」—— 原来在解释一个不存在的比值 |
+| 页脚快照时间 | 直接贴 `2026-11-30T05:54:01.357Z`（UTC+8 读成五小时前） | 本地时间 +「本地时间 · 每 5 秒刷新」，与 `lib/core/time.js` 同口径 |
+
+三条都进了测试（截断文案、空库文案、ISO 原始串不得出现在界面上）。顺带发现假数据一直缺顶层 `anchorCount`/`gateCount`（`lib/core/state.js:82-83` 给的就是这两个字段），于是卡片上的「—」被当成「0」测过一整轮没人发现 —— **假数据不全，测试测的就是假系统**。
 
 **失效模式**：
 - 客户端契约来自两个已安装插件的源码（`dsh-ops` 详情卡 + `dsh-free-search` 侧栏两槽）。**已真机验证**：2026-11-29 13:41 重启后在左侧栏看到「小智」小灯泡，点开渲染完整页（页头徽章 + 六张卡 + 五个折叠分区 + 页脚），5 秒轮询的数字实时跳动（A-091/A-093）。仍未验证的是「宿主升级后契约是否还成立」—— 那部分桩测试测不出来（它测的是我自己的逻辑），只能升级后看界面。

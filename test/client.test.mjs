@@ -640,6 +640,11 @@ const readyBody = {
       evidence: "某条命令非零退出",
     },
   ],
+  // 顶层 anchorCount / gateCount 才是服务端真正给的字段（lib/core/state.js:82-83 的
+  // `anchorCount: anchors.length` / `gateCount: gates.length`）。这两个字段长期没写进假数据，
+  // 于是卡片上的「—」被当成「0」测过一整轮都看不出来 —— 假数据不全，测试就测的是假系统。
+  anchorCount: 206,
+  gateCount: 4000,
   kpi: {
     anchors: 206,
     fidelity: 0.068,
@@ -714,6 +719,83 @@ test("详情卡在数据到达后也必须渲染出来，且不把别人的插�
       t: (k) => k,
     });
     assert.equal(theirs.made, 0, "别人的插件详情页上不该画我们的卡片（槽位对每个详情页都挂载）");
+  } finally {
+    restore.restore();
+  }
+});
+
+test("列表被截断时必须自己说出来：共 N 条、这里只画最近 M 条（不说的截断等于撒谎）", async () => {
+  const many = {
+    ...readyBody,
+    objectives: Array.from({ length: 20 }, (_, i) => ({
+      id: `O-${String(i + 1).padStart(3, "0")}`,
+      status: "active",
+      title: `目标 ${i + 1}`,
+      nextStep: "继续",
+    })),
+    pending: Array.from({ length: 20 }, (_, i) => ({
+      id: `H-${String(i + 1).padStart(3, "0")}`,
+      tool: "ops_bash",
+      status: "open",
+      createdAt: "2026-11-30T10:00:00.000Z",
+    })),
+  };
+  const restore = installFetch(async () => okResponse(many));
+  try {
+    const { nodes } = await renderSlotToStable("main", { t: (k) => k });
+    const flat = JSON.stringify(nodes, (k, v) => (typeof v === "function" ? "[fn]" : v));
+    assert.ok(/共 20 个目标/.test(flat), "目标被截到 12 条时必须报总数「共 20 个目标」");
+    assert.ok(/只画最近 12 条/.test(flat), "必须说明只画了 12 条，否则用户会以为库里只有 12 条");
+    assert.ok(/共 20 条未决假设/.test(flat), "未决假设被截到 15 条时必须报总数");
+    assert.ok(/只画最近 15 条/.test(flat), "必须说明未决假设只画了 15 条");
+  } finally {
+    restore.restore();
+  }
+});
+
+test("空库（全新安装）要说人话：既不能吹 100%，也不能一声不吭", async () => {
+  const empty = {
+    ...readyBody,
+    objectives: [],
+    pending: [],
+    tools: [],
+    anchorCount: 0,
+    gateCount: 0,
+    kpi: {
+      anchors: 0,
+      fidelity: null,
+      fidelityLoose: null,
+      coveredHard: 0,
+      covered: 0,
+      total: 0,
+      gateCount: 0,
+      coverage: { claimedButWeak: 0 },
+    },
+    l2: { pending: 0, rows: [] },
+  };
+  const restore = installFetch(async () => okResponse(empty));
+  try {
+    const { nodes } = await renderSlotToStable("main", { t: (k) => k });
+    const flat = JSON.stringify(nodes, (k, v) => (typeof v === "function" ? "[fn]" : v));
+    assert.ok(flat.includes("全新安装"), "空库首屏必须有一条「全新安装」说明，否则用户会以为坏了");
+    assert.ok(
+      flat.includes("还没有不可压条目"),
+      "保真度分母为 0 时卡片注释必须说清楚，不能仍写「硬覆盖 / 不可压」（那是在解释一个不存在的比值）",
+    );
+    assert.ok(!/100\.0%/.test(flat), "空库绝不能显示 100%");
+    assert.ok(!/0\.0%/.test(flat), "空库也不能把 0/0 显示成 0.0%");
+  } finally {
+    restore.restore();
+  }
+});
+
+test("快照时间要转成本地时间并标注，不能把 ISO 原样贴给用户", async () => {
+  const restore = installFetch(async () => okResponse(readyBody));
+  try {
+    const { nodes } = await renderSlotToStable("main", { t: (k) => k });
+    const flat = JSON.stringify(nodes, (k, v) => (typeof v === "function" ? "[fn]" : v));
+    assert.ok(flat.includes("本地时间"), "页脚必须标注这是本地时间（存储仍是 UTC）");
+    assert.ok(!flat.includes("2026-11-30T13:00:00.000Z"), "ISO 原始串不能出现在界面上（UTC+8 会读成五小时前）");
   } finally {
     restore.restore();
   }

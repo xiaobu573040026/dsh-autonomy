@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.38] — 2026-11-30
+
+- 界面第二版：截断必须自报（目标12/假设15/工具24 条要写「共 N 条」）、全新安装给一条说明而不是六个 0、保真度分母为 0 时不再解释一个不存在的比值、页脚快照时间转本地并标注；test/client.test.mjs 27 条（新增截断/空库/ISO 三条）
+
 ## [0.3.37] — 2026-11-30
 
 - 第24轮：全新安装（空 .state）三处假话 —— 保真度 0/0 曾显示 100%、audit 曾把空库说成「全部清爽」、review 时间戳仍是 ISO UTC；并补上自检建议里那个根本不存在的 autonomy_mark_evidence（新增 CLI mark-evidence），新增 test/empty-state.test.mjs 4 条
