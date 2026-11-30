@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.34] — 2026-11-30
+
+- 第21轮：rotateJsonl 整段进锁、先写新内容再归档、readJsonl 对 ENOENT 重读一次，轮转窗口期不再把有数据读成 0 条。第22轮：readJsonl 额外返回 badLines，rotateJsonl/mutateJsonl 把解析失败的原始行原样搬回文件末尾并报出条数——此前每 5 分钟一次的轮转会把这些坏行从磁盘上永久抹掉，既不报错也不留痕。
+
 ## [0.3.33] — 2026-11-30
 
 - 修复完整页白屏：client.js 把 derive() 的局部函数 spanText 裸用（漏 d. 前缀），loading 首帧不走到、数据到达后才抛 ReferenceError，React 卸载整树；已补 ready 态渲染测试（桩加渲染循环）。显示名「智囊」→「小智」（囊字 22 画在 18px 行高糊成一团，字体本身无问题）。侧栏图标改外环+中心点靶心。第 20 轮：配置项类型校验，字符串 "false" 不再被当成开闸。

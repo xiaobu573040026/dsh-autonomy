@@ -502,6 +502,23 @@ JSONL 这边从来没有这道闸。
 「上一行没换行就先补一个」与 `writeAtomic` 的 tmp+rename 是有效的），但这不等于以后不会有 ——
 这条检查的意义不是「文件坏了要修」，而是**坏了以后有没有人知道**。
 
+**第 22 轮补上第四个缺口（2026-11-30 22:4x）：坏行会被「改写路径」永久抹掉。**
+
+前三条修的都是「有人不知道」；这一条是**看的人把证据删了**。`rewriteJsonl(file, rows)` /
+`mutateJsonl` / `rotateJsonlLocked` 的做法都是「拿 `rows` 重写整个文件」，而 `rows` 里没有解析
+失败的行 —— 于是每 5 分钟一次的轮转（`lib/index.js` 的 `runMaintenance`）会把那些行从磁盘上永久
+删掉，既不报错也不留痕；下一次 `audit` 就再也不会报同一件事，看起来像「它自己好了」。
+
+修法：`readJsonl` 额外返回 `badLines`（解析失败的**原始行文本**，最多 `MAX_BAD_LINES_KEPT = 500`
+条，超出的仍计入 `skipped`）；`rotateJsonlLocked` 与 `mutateJsonl` 把它们原样附在文件末尾写回，
+并在返回值里报 `badLines: n`；坏行不参与轮转（搬进归档等于把「看不懂的行」混进「历史记录」里）。
+公开的 `rewriteJsonl` 保留「整份替换」语义，注释写明它会把坏行抹掉，要「读改写」请用 `mutateJsonl`。
+
+测试（`test/state-files.test.mjs`）：20 条好行 + 2 条坏行、`keep: 10` → 断言 `rotated === 10`、
+`badLines === 2`、主文件正好 12 行且两条坏行原文仍在、归档里只有 10 条好行；`mutateJsonl` 一侧断言
+改完仍报 `badLines === 1`、文件 3 行、且 `readJsonlHealth` 依然报 `ok: false` —— 留在文件里却报不
+出来，只是自我安慰。
+
 **失效模式**：
 
 - 只能发现「解析失败」的坏行，发现不了「解析成功但形状不对」（`{}`、`123`、字段缺失）——

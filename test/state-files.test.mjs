@@ -158,3 +158,55 @@ test("rotateJsonl 整段在锁内，且不再嵌套调用会自己取锁的 rewr
   );
   assert.match(block, /rewriteJsonlUnlocked\(/, "锁内写回要用 rewriteJsonlUnlocked（不取锁的版本）");
 });
+
+
+test("轮转不能把坏行吃掉：解析失败的行必须原样留在文件里（第 22 轮）", async () => {
+  const { rotateJsonl } = await import("../lib/core/store.js");
+  const root = tmpState();
+  const file = at(root, LAYOUT.events);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const good = Array.from({ length: 20 }, (_, i) =>
+    JSON.stringify({ ts: new Date(Date.UTC(2026, 10, 30, 0, 0, i)).toISOString(), type: "tick", i }),
+  );
+  const bad = ['{"ts":"2026-11-30T00:00:00.000Z","type":"半行"', "这不是 JSON"];
+  fs.writeFileSync(file, [...good, ...bad].join("\n") + "\n", "utf8");
+
+  const r = rotateJsonl(file, { keep: 10 });
+  assert.equal(r.rotated, 10, `应搬走 10 行，实际 ${r.rotated}`);
+  assert.equal(r.badLines, 2, `应报出 2 条坏行，实际 ${r.badLines}`);
+
+  const after = fs.readFileSync(file, "utf8").trim().split("\n");
+  assert.equal(after.length, 12, `主文件应留 10 条好行 + 2 条坏行，实际 ${after.length} 行`);
+  for (const line of bad) {
+    assert.ok(after.includes(line), `坏行原文被吃掉了：${line}`);
+  }
+  const archived = fs.readFileSync(`${file}.archive.jsonl`, "utf8").trim().split("\n");
+  assert.equal(archived.length, 10, "归档里应正好是搬走的 10 条好行，不该混进坏行");
+});
+
+test("mutateJsonl 不能把坏行吃掉：改完还要能继续报同一件事（第 22 轮）", async () => {
+  const { mutateJsonl } = await import("../lib/core/store.js");
+  const root = tmpState();
+  const file = at(root, LAYOUT.gates);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const good = [
+    JSON.stringify({ tool: "ops_bash", kind: "allow", ts: "2026-11-30T00:00:00.000Z" }),
+    JSON.stringify({ tool: "ops_bash", kind: "allow", ts: "2026-11-30T00:00:01.000Z" }),
+  ];
+  const badLine = "{坏行";
+  fs.writeFileSync(file, [...good, badLine].join("\n") + "\n", "utf8");
+
+  const r = mutateJsonl(file, (rows) => rows.map((row) => ({ ...row, marked: true })));
+  assert.equal(r.changed, true);
+  assert.equal(r.count, 2, "参与改写的只有 2 条能解析的行");
+  assert.equal(r.badLines, 1, "改完必须报出还有 1 条坏行");
+
+  const after = fs.readFileSync(file, "utf8").trim().split("\n");
+  assert.equal(after.length, 3, `应留 2 条好行 + 1 条坏行，实际 ${after.length} 行`);
+  assert.ok(after.includes(badLine), "坏行原文被吃掉了");
+
+  // 而且坏行仍然会被巡检报出来 —— 不然「留在文件里」只是自我安慰。
+  const health = readJsonlHealth(root);
+  assert.equal(health.ok, false, "有坏行时巡检必须报 bad");
+  assert.equal(health.totalSkipped, 1);
+});
