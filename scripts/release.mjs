@@ -15,7 +15,7 @@
  *   5. 提交    chore(release): v<ver>
  *   6. 打标    git tag -a v<ver>
  *   7. 推送    main + tag（HTTP/1.1 + 最多 5 次重试，见 A-077）
- *   8. 发布    GitHub Release + 上传 zip 资产（幂等）
+ *   8. 发布    GitHub Release + 上传 zip 资产（幂等；网络错误与 5xx 重试 5 次，失败记 deferred）
  *   9. 快照    release/<ver> 分支
  *
  * 凭据顺序（A-DSH17 / A-085）：GH_TOKEN → work/tools/.secrets/token.json → GCM。
@@ -238,12 +238,45 @@ if (!skipPush) {
 // 没做成的步骤要计数，别让 stage:"released" 把缺项盖住
 const deferred = [];
 
+/**
+ * 带重试的 GitHub 调用。
+ *
+ * 存在理由（2026-11-30 实测）：A-077 的老形态是 `git push` 抖，今天换了个形态 ——
+ * `uploads.github.com` 连接超时 10s，脚本在**建好 Release 之后**崩掉：tag 已推、
+ * Release 已建、资产没传、快照分支没推，而且连 stage JSON 都没打印（崩在 await 上，
+ * 连 `deferred` 都来不及说）。已完成的步骤都是幂等的，重跑就能补齐 —— 但前提是
+ * 脚本得先活到能打印结果。
+ *
+ * 判据：网络错误与 5xx 都重试（那是抖动），4xx 立刻返回（那是参数/权限错，重试没意义）。
+ */
+async function ghFetch(url, opts = {}, label = "GitHub API") {
+  let lastError = null;
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    try {
+      const res = await fetch(url, opts);
+      if (res.status >= 500 && attempt < 5) {
+        lastError = new Error(`${label}：${res.status} ${res.statusText}`);
+        await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+        continue;
+      }
+      return res;
+    } catch (error) {
+      lastError = error;
+      if (attempt < 5) await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+    }
+  }
+  throw new Error(
+    `${label} 连续 5 次失败：${String(lastError?.message ?? lastError)}（网络抖动，稍后重跑；已完成的步骤是幂等的）`,
+  );
+}
+
 // ── 8. GitHub Release + 资产（幂等） ──────────────────────────────────────
 const repoUrl = (pkg.repository && (pkg.repository.url || pkg.repository)) || "";
 const rm = /github\.com[/:]([^/]+)\/([^/.]+)/.exec(repoUrl);
 let releaseUrl = null;
 let assetUrl = null;
 if (rm && token) {
+  try {
   const [, owner, repo] = rm;
   const H = {
     Authorization: `Bearer ${token}`,
@@ -252,10 +285,10 @@ if (rm && token) {
     "Content-Type": "application/json; charset=utf-8",
   };
   let rel = null;
-  const got = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`, { headers: H, signal: AbortSignal.timeout(20000) });
+  const got = await ghFetch(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`, { headers: H, signal: AbortSignal.timeout(20000) });
   if (got.ok) rel = await got.json();
   if (!rel) {
-    const create = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases`, {
+    const create = await ghFetch(`https://api.github.com/repos/${owner}/${repo}/releases`, {
       method: "POST",
       headers: H,
       body: JSON.stringify({
@@ -274,15 +307,15 @@ if (rm && token) {
   releaseUrl = rel.html_url;
   log(`Release：${releaseUrl}`);
 
-  const assets = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/${rel.id}/assets`, { headers: H, signal: AbortSignal.timeout(20000) });
+  const assets = await ghFetch(`https://api.github.com/repos/${owner}/${repo}/releases/${rel.id}/assets`, { headers: H, signal: AbortSignal.timeout(20000) });
   if (assets.ok) {
     for (const a of await assets.json()) {
       if (a.name === zipName) {
-        await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/assets/${a.id}`, { method: "DELETE", headers: H, signal: AbortSignal.timeout(20000) });
+        await ghFetch(`https://api.github.com/repos/${owner}/${repo}/releases/assets/${a.id}`, { method: "DELETE", headers: H, signal: AbortSignal.timeout(20000) });
       }
     }
   }
-  const upload = await fetch(`https://uploads.github.com/repos/${owner}/${repo}/releases/${rel.id}/assets?name=${encodeURIComponent(zipName)}`, {
+  const upload = await ghFetch(`https://uploads.github.com/repos/${owner}/${repo}/releases/${rel.id}/assets?name=${encodeURIComponent(zipName)}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "dsh-autonomy-release", "Content-Type": "application/zip", "Content-Length": String(zipBytes) },
     body: fs.readFileSync(zipPath),
@@ -291,6 +324,13 @@ if (rm && token) {
   if (!upload.ok) throw new Error(`上传资产失败：${upload.status} ${await upload.text()}`);
   assetUrl = (await upload.json()).browser_download_url;
   log(`资产已上传：${assetUrl}`);
+  } catch (error) {
+    // 第 8 步任何一环失败（建 Release / 删旧资产 / 传资产）都算「未完成」，
+    // 交给 deferred 去说，而不是让整个脚本带着「看起来成功了」的假象退出去。
+    const reason = String(error?.message ?? error);
+    log(`GitHub Release 未完成：${reason}`);
+    deferred.push({ step: "GitHub Release", reason });
+  }
 } else {
   log("跳过 GitHub Release（缺 token 或仓库地址）");
   deferred.push({ step: "GitHub Release", reason: skipPush ? "本次带 --no-push" : "缺 token 或仓库地址" });

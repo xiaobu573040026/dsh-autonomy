@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.29] — 2026-11-30
+
+- 发布脚本加固：5 处 GitHub API 调用全部改成 ghFetch（网络错误与 5xx 退避重试 5 次，4xx 立即返回），第 8 步整段包 try/catch 记 deferred。背景：v0.3.28 首发时 uploads.github.com 连接超时 10s，脚本崩在「tag 已推、Release 已建、资产没传、快照分支没推」的半途，连 stage JSON 都没打印——A-077 换了形态。
+
 ## [0.3.28] — 2026-11-30
 
 - 第15轮审查：状态文件坏行巡检。readJsonl 一直老实返回 skipped，但 14 个调用点（gate/catalog/driver/economics/kb/pack/recalllog/report/tools）全把它丢了——半行 JSON 会让条目静默消失，保真度算出假值、闸门少一条记录，而所有出口都说正常。新增 readJsonlHealth 巡检 7 个 JSONL（坏行+整个文件读不出都算坏），自检加第 11 项「状态文件有坏行」（恒为 bad），自检从十项变十一项；report 段落标题去掉写死的数量（A-118）。
