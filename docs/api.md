@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-29T18:26:23.008Z｜文件 18 个｜导出 118 个
+生成时间：2026-11-30T04:47:11.242Z｜文件 18 个｜导出 120 个
 
 ## 速查表（按文件）
 
@@ -53,7 +53,7 @@
 | `lib/core/economics.js` | `computeKpi` | `stateRoot, { persist = true } = {}` | 对象 | 是 |
 | `lib/core/economics.js` | `decideCompression` | `stateRoot, input` | { recorded, false } \| { pins, recorded, false } \| { pins, recorded, true } | 是 |
 | `lib/core/economics.js` | `loadKpi` | `stateRoot` | 调用 computeKpi(stateRoot, { persist: false }(…) |  |
-| `lib/core/economics.js` | `markCovered` | `stateRoot, { callId, pins, anchorId }` | 变量 row \| { coveredBy, coveredAt } \| 变量 touched | 是 |
+| `lib/core/economics.js` | `markCovered` | `stateRoot, { callId, pins, anchorId }` | 变量 row \| 对象字面量 \| { touched, weakOnly } | 是 |
 | `lib/core/economics.js` | `renderKpi` | `stateRoot` | 变量 lines |  |
 | `lib/core/gate.js` | `auditGate` | `stateRoot, entry` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/gate.js` | `compactPending` | `stateRoot, { keepClosed = 200 } = {}` | null \| 数组 \| 对象 | 是 |
@@ -74,10 +74,12 @@
 | `lib/core/judge.js` | `classifyResult` | `execution, result` | { outcome, signals, text, bytes, exitCode } \| { outcome, signals, text, bytes, exitCode, code } |  |
 | `lib/core/judge.js` | `commandDigest` | `execution, limit = 400` | string \| 变量 text |  |
 | `lib/core/judge.js` | `compressible` | `input` | { compressible, false, reason, pins } \| { compressible, true, reason, pins } |  |
+| `lib/core/judge.js` | `discriminatingPins` | `pins` | 数组 |  |
 | `lib/core/judge.js` | `extractExitCode` | `text` | 变量 match \| undefined |  |
 | `lib/core/judge.js` | `gateLevel` | `input` | { level, reasons } |  |
 | `lib/core/judge.js` | `isAllZero` | `text` | boolean \| 需读源码 |  |
 | `lib/core/judge.js` | `isCrossBoundary` | `execution` | boolean \| 变量 CROSS_BOUNDARY_NAMES |  |
+| `lib/core/judge.js` | `isDiscriminatingPin` | `pin` | boolean |  |
 | `lib/core/judge.js` | `isIrreversible` | `execution` | boolean \| 变量 IRREVERSIBLE_PATTERNS |  |
 | `lib/core/judge.js` | `isProbeMiss` | `execution, text, outcome` | boolean \| 变量 PROBE_MISS |  |
 | `lib/core/judge.js` | `isSelfReporting` | `execution` | boolean \| 变量 SELF_REPORTING |  |

@@ -504,7 +504,9 @@ test("保真度是 0–1 的比率，面板必须换算成百分比（0.209 → 
   assert.ok(m, "找不到 percent() 的实现");
   assert.ok(/value \* 100/.test(m[1]), `percent() 必须把 0–1 的比率乘 100，实际实现：${m[1]}`);
 
-  // 上游口径的证据：economics.js 里 fidelity = covered / total（0–1），不是百分数
+  // 上游口径的证据：economics.js 里 fidelity 是 0–1 比率（硬覆盖 / 不可压），不是百分数。
+  // 2026-11-30 第十一轮改口径：只认「有凭据」的覆盖，宽口径单独一栏留作对照。
   const eco = fs.readFileSync(new URL("../lib/core/economics.js", import.meta.url), "utf8");
-  assert.match(eco, /fidelity:\s*total \? Number\(\(covered \/ total\)/, "上游 fidelity 必须是 covered/total 的比率");
+  assert.match(eco, /fidelity:\s*pct\(coveredHard\)/, "上游 fidelity 必须是 coveredHard/total 的比率");
+  assert.match(eco, /fidelityLoose:\s*pct\(covered\)/, "宽口径必须单独一栏，不许混进主指标");
 });

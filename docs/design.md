@@ -351,13 +351,19 @@ kb/ANCHORS.generated.md  锚点人读视图
 
 ### 2.8 上下文经济学
 
-**KPI 定义（关键）**：`fidelity = 不可压条目中被锚点覆盖的比例`。**不是 token 用量。**
+**KPI 定义（关键）**：`fidelity = 不可压条目里「有凭据的硬覆盖」比例`。**不是 token 用量。**
 判定标准是"删了之后还能不能重建这条推理"。
 
-**不可压判定（`pinReasons`，7 类）**：`0x` 地址/十六进制、errno 集合、`offset/vaddr/cred/addr` 等词、`constraint/invariant/must/禁止/不得/必须`、带标签的数值（`offset: 0x8`）、单位数值（`3.2ms` …）、失败原文。
+**两把尺子，不能混用（2026-11-30 第十一轮审查修掉的真缺陷）**：
+- 判「该不该压」要**宽**：`pinReasons`（7 类）——`0x` 地址/十六进制、errno 集合、`offset/vaddr/cred/addr` 等词、`constraint/invariant/must/禁止/不得/必须`、带标签的数值（`offset: 0x8`）、单位数值（`3.2ms` …）、失败原文。命中就该留。
+- 判「是否已被锚点覆盖」要**严**：`discriminatingPins` 先剔掉 `GENERIC_PINS`（必须/禁止/exit code/errno/panic/offset…）。这些词任何一份复盘都带着，撞上不等于有人真的接过这个数。
+- 事故现场：旧实现拿同一个 pins 交集同时干这两件事，`"必须"` 一个词就覆盖了 **372 条**；标称 454 条覆盖里 **218 条**拿不出凭据，保真度虚高近一倍（12.6% → 实际 6.5%）。
+- 所以 KPI 给两档：`fidelity`（硬，只认 `coveredVia:"callId"` 或「非通用 pin 命中」｜**6.5%**）、`fidelityLoose`（宽，含无凭据的历史标记｜12.6%），并单列 `coverage.claimedButWeak`（**218**）——被虚高过的那部分必须被点名，不许悄悄留着。
+- 覆盖记录写 `coveredVia: "callId" | "pins"` 与 `coveredPins`（哪几个 pin 认领的）。**没有证据的覆盖等于没覆盖。**
+
 **可压**：可重跑的输出（`ls`、`git status`）、无 pin 的长文本。
 
-**落盘**：`hypotheses.jsonl` 登记待覆盖条目（同 `callId` 只登记一次）；写锚点时 `markCovered` 用 `sourceCallId` 覆盖；`kb/PINNED.md` 是导出给压缩器的清单。
+**落盘**：`evidence-ledger.jsonl`（2026-11-30 前叫 `hypotheses.jsonl`，那时它被当成"假设队列"，其实一直是"不可压条目判定账本"）登记待覆盖条目（同 `callId` 只登记一次）；写锚点时 `markCovered` 用 `sourceCallId` 或 discriminating pin 覆盖；`kb/PINNED.md` 是导出给压缩器的清单。
 
 **踩坑与修法**（都在代码注释里）：
 - `PIN_PATTERNS` 原含 `/\b必须\b/`：`\b` 基于 `\w`=`[A-Za-z0-9_]`，中文不是 word char ⇒ `必须\b` **在中文句子里永不匹配**，整个中文约束分支静默失效。已改成中文词不带 `\b`。

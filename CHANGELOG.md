@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.23] — 2026-11-30
+
+- 第十一轮审查：保真度指标被自己的采集方式篡改。同一 pins 交集既判「该不该压」又判「是否已被覆盖」，'必须' 一个词就覆盖了 372 条——标称 454 条里 218 条拿不出凭据，保真度虚高近一倍（12.6% → 6.5%）。现在拆成两把尺子：判压要宽（pinReasons 7 类），判覆盖要严（discriminatingPins 先剔 GENERIC_PINS）；KPI 给硬/宽双档并单列 claimedButWeak；覆盖记录写 coveredVia + coveredPins，没有证据的覆盖等于没覆盖。
+
 ## [0.3.22] — 2026-11-30
 
 - 第十轮审查「报告是否默认说谎」：①闸门记录补 sessionId（5 处 auditGate + suppressed 行），uptime 能数会话且必须报样本量 ②review 的「放弃后又能用」判据降到工具名并写明软肋 ③修掉 catch {} 吞掉 ReferenceError 导致判级记录静默丢失

@@ -222,7 +222,9 @@ function main() {
       emit(check.orphans?.length ? `，孤立 ${check.orphans.length} 条\n` : "\n");
       emit(
         `保真度    ${
-          typeof kpi?.fidelity === "number" ? `${(kpi.fidelity * 100).toFixed(1)}%（不可压 ${kpi.unpinnableTotal} 条，已覆盖 ${kpi.covered}）` : "—"
+          typeof kpi?.fidelity === "number"
+            ? `${(kpi.fidelity * 100).toFixed(1)}%（不可压 ${kpi.unpinnableTotal} 条，硬覆盖 ${kpi.coveredHard}，标称 ${kpi.covered}）`
+            : "—"
         }\n`,
       );
       emit(`L2 欠账   ${Array.isArray(l2Debts) ? l2Debts.length : "—"} 条（该做，但做完要能说清凭什么）\n`);
