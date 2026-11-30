@@ -351,6 +351,36 @@ try {
   deferred.push({ step: `快照分支 release/${version}`, reason });
 }
 
+// ── 10. 远端自证（只问 git，不问 GitHub API）────────────────────────────
+// 2026-11-30：v0.3.30 那次报 stage=released、复核脚本 16/16 全绿，可远端既没有 tag 也没有
+// Release——复核脚本查的是 /releases/tags/<tag>，而 GitHub 的 Release 对象自带 tag_name 字段，
+// 即使对应的 git ref 不存在也能返回 200。所以最后一步只用 git 协议问一句：
+// main、tag、快照分支这三个 ref 到底在不在远端。缺一个就进 deferred，不许再假装成功。
+if (!skipPush) {
+  const wantRefs = ["refs/heads/main", `refs/tags/${tag}`, `refs/heads/release/${version}`];
+  try {
+    const origin = run("git", ["remote", "get-url", "origin"]).trim();
+    const authUrl = origin.replace("https://", `https://${encodeURIComponent("xiaobu573040026")}:${token}@`);
+    const out = run("git", ["ls-remote", authUrl, ...wantRefs]);
+    const seen = new Set(
+      out
+        .split(/\r?\n/)
+        .map((line) => line.split("\t")[1])
+        .filter(Boolean),
+    );
+    const missing = wantRefs.filter((ref) => !seen.has(ref));
+    if (missing.length > 0) {
+      deferred.push({ step: "远端自证", reason: `远端查不到 ${missing.join("、")}` });
+    } else {
+      log(`远端自证：main / ${tag} / release/${version} 三个 ref 都在`);
+    }
+  } catch (e) {
+    deferred.push({ step: "远端自证", reason: String(e.stderr || e.message).split("\n")[0] });
+  }
+} else {
+  deferred.push({ step: "远端自证", reason: "本次带 --no-push" });
+}
+
 // 少一步就是少一步：把「没做成的事」写进结果里。2026-11-30 实测 —— v0.3.20 的快照分支
 // 推送失败只打了一行警告（被我 tail 截掉），直到远端复核 404 才发现：脚本说 released，
 // 实际少一个产物。stage 与复核脚本用的是同一个词，就别让它撒谎。
