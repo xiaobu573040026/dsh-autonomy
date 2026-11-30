@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.17] — 2026-11-30
+
+- 要人看的假设必须提示「稍后重跑」：成功样本要等一会儿才产生（实测 H-261 首次判要人看，10 分钟后已有 18 次成功证据）
+
 ## [0.3.16] — 2026-11-29
 
 - 文档补「发布包为什么带 test/」：包内要能跑 npm run verify（29 步 623 断言），files 白名单是 npm publish 的规则，两者用途不同；实测 v0.3.15 包 = 74 文件（test 40 / lib 19 / bin 4 / docs 3 / scripts 1 / 配置 7）

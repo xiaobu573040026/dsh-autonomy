@@ -238,3 +238,18 @@ test("回归（真 bug）：自检第 9 项必须用 includeClosed 读，否则�
   assert.ok(check, "第 9 项必须存在");
   assert.equal(check.count, 1, `loadPending 只读 open 时这里会是 0（自欺）：${check.detail}`);
 });
+
+test("要人看的假设必须提示「稍后重跑」：成功样本可能要等一会儿才产生", () => {
+  // 2026-11-30 实测：H-261 第一次跑 triage 被判「1 次复现且无成功样本」，
+  // 10 分钟后同一工具已有 18 次成功 → 再跑就自动关了。
+  // 不提示这一句，人看到「要人看」会白跑一趟现场。
+  const result = triagePending({
+    pending: [hypothesis({ id: "H-900", createdAt: hours(0.17), lastSeen: hours(0.1) })],
+    gates: [],
+    records: [],
+    now: NOW,
+  });
+  assert.equal(result.escalate.length, 1);
+  assert.match(result.escalate[0].evidence, /稍后重跑/);
+  assert.match(renderTriage(result), /稍后重跑/);
+});
