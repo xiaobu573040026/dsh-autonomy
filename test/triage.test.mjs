@@ -1,7 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { TRIAGE_REFUTED, renderTriage, triagePending } from "../lib/core/triage.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TRIAGE_FILE = path.join(path.dirname(HERE), "lib", "core", "triage.js");
+const SELFAUDIT_FILE = path.join(path.dirname(HERE), "lib", "core", "selfaudit.js");
 
 const HOUR = 60 * 60 * 1000;
 const NOW = Date.parse("2026-11-29T20:00:00.000Z");
@@ -252,4 +259,37 @@ test("要人看的假设必须提示「稍后重跑」：成功样本可能要�
   assert.equal(result.escalate.length, 1);
   assert.match(result.escalate[0].evidence, /稍后重跑/);
   assert.match(renderTriage(result), /稍后重跑/);
+});
+
+test("「静默多久」与「挂了多久」是两个量，默认值只能有一个来源（否则读者以为谁算错了）", () => {
+  // 第十三轮审查的真缺陷：triage 用「静默 12 小时」判 stale（会真的关），
+  // selfaudit 用「存活 3 天」提醒（只 warn）；两个量不同、后果不同，值不同是对的，
+  // 但两处各写一遍默认值、标题又都叫「没人管」，读者只会以为其中一个算错了。
+  const triageSrc = fs.readFileSync(TRIAGE_FILE, "utf8");
+  const auditSrc = fs.readFileSync(SELFAUDIT_FILE, "utf8");
+
+  assert.match(
+    triageSrc,
+    /export const DEFAULT_QUIET_MS = 12 \* 60 \* 60 \* 1000/,
+    "静默窗口默认值必须在 triage.js 定义一次（DEFAULT_QUIET_MS）",
+  );
+  assert.match(
+    triageSrc,
+    /export const DEFAULT_STALE_DAYS = 3/,
+    "存活时长默认值必须在 triage.js 定义一次（DEFAULT_STALE_DAYS）",
+  );
+  assert.match(triageSrc, /windowMs = DEFAULT_QUIET_MS/, "triagePending 的默认值要引用常量，不许再写字面量");
+  assert.match(
+    auditSrc,
+    /opts\.staleDays \?\? DEFAULT_STALE_DAYS/,
+    "selfaudit 必须 import 同一个常量，不许自己再写一个 3",
+  );
+  assert.doesNotMatch(
+    auditSrc,
+    /opts\.staleDays \?\? 3\b/,
+    "selfaudit 里不许再出现字面量默认值（两处各写一遍就会漂移）",
+  );
+  // 文案上也要分得开：一个说「静默」，一个说「存活」。
+  assert.match(triageSrc, /静默/, "triage 的措辞应当用「静默」（多久没再出现）");
+  assert.match(auditSrc, /存活时长/, "selfaudit 的措辞应当用「存活时长」（从创建到现在）");
 });

@@ -138,6 +138,25 @@ test("自检：renderAudit 输出包含每项标题与小结，坏数据不抛",
   assert.ok(text.includes("c1"), "必须能追到具体 callId");
 });
 
+test("小结不能只报计数：该补的是哪几项要写在下面（2026-11-30 我自己就猜错过一次）", () => {
+  const dir = makeState();
+  const now = new Date("2026-11-29T12:00:00.000Z");
+  // 造一条挂了 4 天的未决假设 → 第 2 项 pending-age 报 warn（存活时长 > 默认 3 天）
+  writeJsonl(path.join(dir, "pending.jsonl"), [
+    { id: "H-old", tool: "ops_bash", status: "open", head: "很久以前的失败", createdAt: "2026-11-25T12:00:00.000Z" },
+  ]);
+
+  const result = selfAudit(dir, { now });
+  const warned = result.checks.filter((c) => c.severity === "warn").map((c) => c.title);
+  assert.ok(warned.length > 0, `这个场景必须至少造出一个 warn，否则这条测试是空的：${JSON.stringify(result.score)}`);
+
+  const text = renderAudit(result);
+  assert.ok(text.includes("该补的是："), `小结下面必须列出待补项标题，否则读者只能对着计数猜：${text.slice(-240)}`);
+  for (const title of warned) {
+    assert.ok(text.includes(title), `待补项「${title}」必须出现在小结里`);
+  }
+});
+
 test("自检本身是纯读：跑完不改变任何文件", () => {
   const dir = makeState();
   writeJsonl(path.join(dir, "gates.jsonl"), [{ ts: "2026-11-29T12:00:00.000Z", level: "L2", reasons: ["irreversible"], callId: "c1" }]);
