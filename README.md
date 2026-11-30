@@ -49,7 +49,7 @@
 | `autonomy_goal` | 目标栈：`set` / `update` / `list`。标 `blocked` 必须给 ≥12 字符理由 |
 | `autonomy_context` | 判定单条输出该不该压（`judge`）、看保真度 KPI（`kpi`）、看压缩政策（`policy`） |
 | `autonomy_scan` | 工具自发现：`status`（每个工具的调用/成功率/判定 + 从工具输出里读到的能力清单）、`probe`（尝试枚举注册表，不能就如实说不能）、`diff`（新增/翻转能力） |
-| `autonomy_audit` | 自检十项：L2 欠证据（只算不可逆/自报/与锚点冲突，**可疑干净不算**）、假设挂太久、孤立锚点、锚点缺反证、域知识库为空、闸门 suppressed 占比、可分诊积压、冷锚点（30 天没被召回）、放弃复核（abandoned 之后又成功过）、召回噪声（反复被想起却没人引用）。**纯读**，可以无脑定时跑 |
+| `autonomy_audit` | 自检十项：L2 欠证据（只算不可逆/自报/与锚点冲突，**可疑干净不算**）、假设挂太久、孤立锚点、锚点缺反证、域知识库为空、闸门 suppressed 占比、可分诊积压、冷锚点（30 天没被召回）、放弃复核（abandoned 之后又成功过）、召回噪声（命中 ≥3 次，且既没有入边引用、也没有「命中后立刻被写进新锚点 links」的记录）。**纯读**，可以无脑定时跑 |
 | `autonomy_triage` | 分诊未决假设：同工具在假设创建**之后**有过成功 → 建议 `refuted` 并给出成功次数；一直没有成功且静默超窗口 → `stale`；仍在复现 → 交人。默认干跑，`apply=true` 才落盘。**永不自动判 `confirmed`** |
 | `autonomy_report` | 交接报告：自检十项 / 分诊 / 未决（含最久一条挂多久）/ 目标栈 / 锚点网络（按域·类型·置信度）/ 数据体量 / **运行跨度**，打成一份能带走的 Markdown。**纯读**，数字全部现算，不接受缓存。`section` 可只取一节 |
 
@@ -198,7 +198,8 @@ npm run verify                      # 全部十六步：场景 + CLI + 客户端
 node test/scenarios/run-all.mjs     # 八个场景，277 条断言
 node --test test/cli.test.mjs       # CLI，17 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，22 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
-node --test test/selfaudit.test.mjs  # 自检十项口径，21 个用例（可疑干净不算欠账 / 冷锚点只报 warn / 召回噪声只看命中与入边 / 纯读不改文件 / 只有 bad 才注入）
+node --test test/selfaudit.test.mjs  # 自检十项口径，21 个用例（可疑干净不算欠账 / 冷锚点只报 warn / 召回噪声看命中·被引用·入边三条 / 纯读不改文件 / 只有 bad 才注入）
+node --test test/recalllog.test.mjs  # 召回日志回填，6 个用例（写锚点即回填「用上了」/ 幂等 / 只回填最近 400 条窗口 / 脏 id 不污染 / 文件缺失不抛）
 node --test test/report.test.mjs     # 交接报告七节齐全 + 纯读不改文件 + 空库不编造「最久一条」+ 与 pending 同口径，6 个用例
 node --test test/uptime.test.mjs      # 运行跨度：空库=empty / 不足 1 小时=short / 注册缺工具=unverified，5 个用例
 node --test test/verify-coverage.test.mjs  # 覆盖守卫：test/ 下每个测试文件都必须在 verify 链里，且链里没有重复步骤，3 个用例

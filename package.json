@@ -1,6 +1,6 @@
 {
   "name": "dsh-autonomy",
-  "version": "0.3.23",
+  "version": "0.3.24",
   "type": "module",
   "description": "DeepSeekRuntime 自我治理插件：失败捕获器、验证分级闸门、锚点记忆网络、局部知识库、主动联想、工具自发现、永不停止驱动、上下文经济学。侧边栏控制台显示名「智囊」。",
   "main": "lib/index.js",
@@ -56,7 +56,7 @@
     "sidebar"
   ],
   "scripts": {
-    "verify": "node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node --test test/store.test.mjs && node --test test/legacy-migration.test.mjs && node --test test/bitemporal.test.mjs && node --test test/anchor-time.test.mjs && node --test test/contradictions.test.mjs && node --test test/gate-observational.test.mjs && node --test test/selfaudit.test.mjs && node --test test/triage.test.mjs && node --test test/pack.test.mjs && node --test test/pinned.test.mjs && node --test test/state-cache.test.mjs && node test/smoke-installed.mjs && node --test test/install.test.mjs && node --test test/fuzz-state.test.mjs && node --test test/concurrency.test.mjs && node --test test/judge-matrix.test.mjs && node --test test/tools-robust.test.mjs && node --test test/recall-quality.test.mjs && node --test test/merge-history.test.mjs && node --test test/mdimport.test.mjs && node --test test/panel-theme.test.mjs && node test/panel-behavior.test.mjs && node bin/api-report.mjs --check && node --test test/report.test.mjs && node --test test/coverage.test.mjs && node --test test/verify-coverage.test.mjs && node --test test/uptime.test.mjs",
+    "verify": "node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node --test test/store.test.mjs && node --test test/legacy-migration.test.mjs && node --test test/bitemporal.test.mjs && node --test test/anchor-time.test.mjs && node --test test/contradictions.test.mjs && node --test test/gate-observational.test.mjs && node --test test/selfaudit.test.mjs && node --test test/triage.test.mjs && node --test test/pack.test.mjs && node --test test/pinned.test.mjs && node --test test/state-cache.test.mjs && node test/smoke-installed.mjs && node --test test/install.test.mjs && node --test test/fuzz-state.test.mjs && node --test test/concurrency.test.mjs && node --test test/judge-matrix.test.mjs && node --test test/tools-robust.test.mjs && node --test test/recall-quality.test.mjs && node --test test/merge-history.test.mjs && node --test test/mdimport.test.mjs && node --test test/panel-theme.test.mjs && node test/panel-behavior.test.mjs && node bin/api-report.mjs --check && node --test test/report.test.mjs && node --test test/coverage.test.mjs && node --test test/recalllog.test.mjs && node --test test/verify-coverage.test.mjs && node --test test/uptime.test.mjs",
     "test": "npm run verify",
     "status": "node bin/autonomy.mjs status",
     "verify-host": "node bin/verify-host.mjs",
