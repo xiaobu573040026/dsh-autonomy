@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.21] — 2026-11-30
+
+- 发布脚本如实报告未完成步骤：第 9 步失败不再只打警告，stage 变 released-partial 并列出 deferred（v0.3.20 实测少一个快照分支，直到远端 404 才发现）
+
 ## [0.3.20] — 2026-11-30
 
 - 发布包构成段去掉死数字：74 是 v0.3.15 的实测，v0.3.19 已 84；该看分类比例不是绝对数

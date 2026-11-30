@@ -235,6 +235,9 @@ if (!skipPush) {
   log("已推送 main + tag");
 }
 
+// 没做成的步骤要计数，别让 stage:"released" 把缺项盖住
+const deferred = [];
+
 // ── 8. GitHub Release + 资产（幂等） ──────────────────────────────────────
 const repoUrl = (pkg.repository && (pkg.repository.url || pkg.repository)) || "";
 const rm = /github\.com[/:]([^/]+)\/([^/.]+)/.exec(repoUrl);
@@ -290,6 +293,7 @@ if (rm && token) {
   log(`资产已上传：${assetUrl}`);
 } else {
   log("跳过 GitHub Release（缺 token 或仓库地址）");
+  deferred.push({ step: "GitHub Release", reason: skipPush ? "本次带 --no-push" : "缺 token 或仓库地址" });
 }
 
 // ── 9. 快照分支 ───────────────────────────────────────────────────────────
@@ -302,7 +306,25 @@ try {
   }
   log(`快照分支 release/${version} 已推送`);
 } catch (e) {
-  console.log(`  快照分支推送失败（不影响发布）：${String(e.stderr || e.message).split("\n")[0]}`);
+  const reason = String(e.stderr || e.message).split("\n")[0];
+  console.log(`  快照分支推送失败：${reason}`);
+  deferred.push({ step: `快照分支 release/${version}`, reason });
 }
 
-console.log(JSON.stringify({ stage: "released", name: pkg.name, version, tag, zip: zipPath, releaseUrl, assetUrl }, null, 2));
+// 少一步就是少一步：把「没做成的事」写进结果里。2026-11-30 实测 —— v0.3.20 的快照分支
+// 推送失败只打了一行警告（被我 tail 截掉），直到远端复核 404 才发现：脚本说 released，
+// 实际少一个产物。stage 与复核脚本用的是同一个词，就别让它撒谎。
+const stage = deferred.length === 0 ? "released" : "released-partial";
+console.log(
+  JSON.stringify(
+    { stage, name: pkg.name, version, tag, zip: zipPath, releaseUrl, assetUrl, ...(deferred.length ? { deferred } : {}) },
+    null,
+    2,
+  ),
+);
+if (deferred.length > 0) {
+  console.log("");
+  for (const d of deferred) console.log(`  ⚠ 未完成：${d.step} —— ${d.reason}`);
+  console.log("  → 修好后重跑同一版本即可（脚本幂等）；网络抖动见 A-077。");
+  process.exitCode = 2;
+}
