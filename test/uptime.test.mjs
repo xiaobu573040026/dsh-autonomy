@@ -98,3 +98,29 @@ test("fmtSpan 三档可读，且事件条数与盘上一致", () => {
   assert.equal(span.firstAt, "2026-11-30T00:00:00.000Z");
   assert.equal(span.lastAt, "2026-11-30T01:00:00.000Z");
 });
+
+test("会话数只认真带标识的闸门行，样本量要说出来（不拿 turn 数冒充跨会话）", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "events.jsonl"), [{ ts: "2026-11-30T00:00:00.000Z" }, { ts: "2026-11-30T02:00:00.000Z" }]);
+  writeJsonl(path.join(dir, "gates.jsonl"), [
+    { ts: "2026-11-30T00:10:00.000Z", kind: "allow", sessionId: "s-a" },
+    { ts: "2026-11-30T00:20:00.000Z", kind: "allow", sessionId: "s-a" },
+    { ts: "2026-11-30T00:30:00.000Z", kind: "level", sessionId: "s-b" },
+    { ts: "2026-11-30T00:40:00.000Z", kind: "allow" },              // 老记录：没有标识
+    { ts: "2026-11-30T00:50:00.000Z", kind: "allow", sessionId: "" }, // 空串不算一个会话
+  ]);
+  const span = runtimeSpan(dir, { now: NOW });
+  assert.equal(span.sessions.known, 2, "只有 s-a / s-b 两个会话");
+  assert.equal(span.sessions.rows, 3, "带标识的行只有 3 条，必须把样本量说出来");
+  const text = renderSpan(span);
+  assert.match(text, /3 条带会话标识的闸门记录里，看到 2 个不同会话/);
+});
+
+test("一条带标识的都没有时，明说统计不出来，不许编一个数", () => {
+  const dir = makeState();
+  writeJsonl(path.join(dir, "events.jsonl"), [{ ts: "2026-11-30T00:00:00.000Z" }, { ts: "2026-11-30T02:00:00.000Z" }]);
+  writeJsonl(path.join(dir, "gates.jsonl"), [{ ts: "2026-11-30T00:30:00.000Z", kind: "allow" }]);
+  const span = runtimeSpan(dir, { now: NOW });
+  assert.equal(span.sessions.known, 0);
+  assert.match(renderSpan(span), /这一项不填/);
+});

@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.22] — 2026-11-30
+
+- 第十轮审查「报告是否默认说谎」：①闸门记录补 sessionId（5 处 auditGate + suppressed 行），uptime 能数会话且必须报样本量 ②review 的「放弃后又能用」判据降到工具名并写明软肋 ③修掉 catch {} 吞掉 ReferenceError 导致判级记录静默丢失
+
 ## [0.3.21] — 2026-11-30
 
 - 发布脚本如实报告未完成步骤：第 9 步失败不再只打警告，stage 变 released-partial 并列出 deferred（v0.3.20 实测少一个快照分支，直到远端 404 才发现）
