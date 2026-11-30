@@ -68,6 +68,16 @@
 
 ---
 
+### 文件名改名对照（2026-11-30）
+
+本文档的历史章节里出现的 `hypotheses.jsonl` 是**当时的真实文件名**，今天叫
+`evidence-ledger.jsonl`。改名原因见 `lib/core/store.js` 的 `LAYOUT` 注释：那个文件存的是
+「每条不可压条目的判定结果」（outcome / 信号 / 被谁覆盖），不是「未关闭的假设队列」
+（那是 `pending.jsonl`）。旧名把两者混成一件事，我自己就曾拿它当假设队列读、还写错过统计。
+
+历史叙述保留旧名是有意的 —— 那些事故发生在改名之前，改成新名就是伪造现场。
+只有「现在的状态」才用新名。
+
 ## 1. 架构：三条通道 + 三层落盘
 
 ### 三条通道（都在 Cordis 钩子上，不是我自己的约定）
@@ -91,7 +101,7 @@ index.json               倒排索引 + 邻接表（rebuildIndex 重建，可丢
 kb/<domain>.md           四段分片知识库（索引/关键机制/约束/未解问题）
 pending.jsonl            待证伪假设（H-001…）
 gates.jsonl              每次闸门判定留痕（谁被拦、为什么）
-hypotheses.jsonl         不可压条目登记（待锚点覆盖）
+evidence-ledger.jsonl    每条不可压条目的判定结果（待锚点覆盖）
 objectives.jsonl         目标栈
 steps.json / kpi.json    步数节拍 / KPI 快照
 tools.json               工具观测与可用性判定
@@ -419,7 +429,7 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 
 ### 2.10 有界增长（第三次审计新增）
 
-**问题**：`.state` 实测 487 KB —— `gates.jsonl` 165,823 B / `hypotheses.jsonl` 137,505 B /
+**问题**：`.state` 实测 487 KB —— `gates.jsonl` 165,823 B / `evidence-ledger.jsonl` 137,505 B（当时叫 hypotheses.jsonl） /
 `pending.jsonl` 135,769 B / `events.jsonl` 30,430 B。全是只增不删的追加日志，
 而 `readJsonl` 每次读整个文件。一个「永不停止」的插件如果日志无界，跑几个月就会把磁盘和内存一起吃光。
 
@@ -429,7 +439,7 @@ kb 的 `constraint` 段、含 pin 特征的 `mechanism` 段、以及 `hypotheses
 |---|---|---|
 | `gates.jsonl` | `rotateJsonl` 轮转 | 最近 4000 行，前段进 `.archive.jsonl` |
 | `events.jsonl` | `rotateJsonl` 轮转 | 最近 1500 行 |
-| `hypotheses.jsonl` | `rotateJsonl` 轮转 | 最近 4000 行 |
+| `evidence-ledger.jsonl` | `rotateJsonl` 轮转 | 最近 4000 行 |
 | `pending.jsonl` | `compactPending` 归档**已关闭**条目 | 最近 200 条已关闭；**open 一条不动** |
 
 触发点：`injectReminders` 每次 pre-step 检查一次，5 分钟节流（维护不在热路径上）。

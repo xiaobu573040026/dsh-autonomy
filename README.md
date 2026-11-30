@@ -66,7 +66,10 @@
   kb/<domain>.md            四段分片：索引 / 关键机制 / 约束 / 未解问题
   pending.jsonl             待证伪假设（H-001…）
   gates.jsonl               每次闸门判定留痕
-  hypotheses.jsonl          不可压条目登记
+  events.jsonl              锚点/能力/闸门事件流（不带 sessionId，跨会话统计不编）
+  registration.json         上次加载时工具注册结果（几个成功、几个失败）
+  recall-hits.jsonl         召回命中记录（结论保真度的分母）
+  evidence-ledger.jsonl    每条不可压条目的判定结果（ok/error/suspicious-clean，待锚点覆盖）
   objectives.jsonl          目标栈
   steps.json / kpi.json     步数节拍 / KPI 快照
   tools.json                工具观测与可用性判定

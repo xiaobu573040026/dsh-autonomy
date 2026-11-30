@@ -10,6 +10,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// 第 6 条要拿 LAYOUT 当基准，所以从代码里读，不从注释里读。
+import { LAYOUT } from "../lib/core/store.js";
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8"));
 const verify = String(pkg.scripts?.verify ?? "");
@@ -60,4 +63,26 @@ test("文档标题里不许写模块数（写到「八个」时实际已经十�
   assert.equal(bad, null, `标题里写死了模块数（会过期）：${bad?.[0] ?? ""}`);
   const sections = (design.match(/^### 2\.\d+ /gm) || []).length;
   assert.ok(sections >= 8, `design 的 2.x 小节只有 ${sections} 节，可能被误删`);
+});
+
+test("README 的状态目录清单必须与 LAYOUT 一致（文档不许列不存在的文件）", () => {
+  // 事故背景（2026-11-30）：文件已改名 evidence-ledger.jsonl，README 与 design 的状态清单
+  // 还写着 hypotheses.jsonl；同时 events.jsonl / registration.json / recall-hits.jsonl
+  // 三个文件确实存在却从没被列出来过。清单靠人维护必然漂移，所以让文档与 LAYOUT 互相校对。
+  const readme = fs.readFileSync(path.join(here, "..", "README.md"), "utf8");
+  const start = readme.indexOf("## 状态目录");
+  assert.ok(start >= 0, "README 里找不到「## 状态目录」章节");
+  const end = readme.indexOf("\n---", start);
+  const body = readme.slice(start, end < 0 ? readme.length : end);
+
+  const known = new Set(Object.values(LAYOUT));
+  const listed = [...body.matchAll(/^\s{2}([A-Za-z][\w.-]*\.(?:jsonl|json))/gm)].map((m) => m[1]);
+  assert.ok(listed.length >= 8, `状态目录清单只解析出 ${listed.length} 个文件，正则可能失效：${listed}`);
+  for (const name of listed) {
+    assert.ok(known.has(name), `README 列了 ${name}，但 LAYOUT 里没有这个文件（文档在说谎）`);
+  }
+
+  for (const name of ["pending.jsonl", "gates.jsonl", "evidence-ledger.jsonl", "objectives.jsonl", "registration.json"]) {
+    assert.ok(body.includes(name), `LAYOUT 里有 ${name}，README 的状态目录清单没列它`);
+  }
 });

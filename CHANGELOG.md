@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.19] — 2026-11-30
+
+- 文档漂移守卫（第 6 条）：README 状态目录清单必须与 LAYOUT 一致；补齐 events/registration/recall-hits 三个从没被列出的文件；design 交代历史旧名不改写
+
 ## [0.3.18] — 2026-11-30
 
 - LAYOUT 键名 hypotheses 改为 evidenceLedger：上一版只改了文件名，13 处引用仍写着旧名，旧概念继续在代码里误导
