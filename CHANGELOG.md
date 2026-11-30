@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.20] — 2026-11-30
+
+- 发布包构成段去掉死数字：74 是 v0.3.15 的实测，v0.3.19 已 84；该看分类比例不是绝对数
+
 ## [0.3.19] — 2026-11-30
 
 - 文档漂移守卫（第 6 条）：README 状态目录清单必须与 LAYOUT 一致；补齐 events/registration/recall-hits 三个从没被列出的文件；design 交代历史旧名不改写

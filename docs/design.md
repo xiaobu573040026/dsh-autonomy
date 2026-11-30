@@ -504,7 +504,9 @@ CLI：`node bin/autonomy.mjs pack export <file.json>` / `pack import <file.json>
 
 ### 发布包构成（2026-11-30 实测）
 
-Release 附件 `dsh-autonomy-v0.3.15.zip`：74 个文件 = `test/` 40 + `lib/` 19 + `bin/` 4 + `docs/` 3 + `scripts/` 1 + 配置 7。
+Release 附件以 `dsh-autonomy-v0.3.15.zip` 为例：74 个文件 = `test/` 40 + `lib/` 19 + `bin/` 4 + `docs/` 3 + `scripts/` 1 + 配置 7。
+**这个数字不是契约**：模块与测试只会增加，截至 `v0.3.19` 已是 84 个（`test/` 43）。
+该看的是分类比例（`test/` 约占一半、`lib/` 占四分之一），不是绝对数 —— 写死数字必然过期（同一教训见 §7 已知缺口）。
 `test/` 占一半是**故意的**：包内要能跑 `npm run verify`（29 步 623 条断言），否则用户拿到的是"只能读、不能自证"的代码。
 `package.json` 的 `files` 白名单不含 `test` —— 那是 `npm publish` 的规则（安装场景不需要测试），与 Release zip 的用途不同，两套规则不冲突，
 但**必须在文档里写明**，否则下一个人"顺手对齐"就会把自验能力删掉。
