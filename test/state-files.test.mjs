@@ -26,8 +26,10 @@ function put(root, name, text) {
 
 test("全部干净时 ok=true、坏行 0，且真的检查了多个 JSONL", () => {
   const root = tmpState();
+  // 造数必须给出 ROW_SHAPES 要求的全部字段：gates 要 tool/kind/ts。
+  // 少了 ts 会被判形状异常（第 16 轮起的校验），这条测试第一版就漏了 ts 而红过。
   put(root, LAYOUT.pending, `{"id":"H-001","tool":"bash","status":"open"}\n`);
-  put(root, LAYOUT.gates, `{"callId":"c1","tool":"bash","kind":"allow"}\n`);
+  put(root, LAYOUT.gates, `{"callId":"c1","tool":"bash","kind":"allow","ts":"2026-11-30T00:00:00.000Z"}\n`);
 
   const health = readJsonlHealth(root);
   assert.equal(health.ok, true);
@@ -84,9 +86,11 @@ test("自检必须把坏行报成 bad，并指名是哪个文件", () => {
   assert.ok(check, "自检里必须有「状态文件有坏行」这一项");
   assert.equal(check.severity, "bad", "坏行属于 bad：它意味着已有数据不在任何统计里");
   assert.equal(check.count, 1);
-  assert.match(check.detail, /1 个文件有坏行，共 1 行解析失败/);
+  // 这条测试造的数据是「1 行半 JSON + 1 行 {}」：解析失败 1、形状不对 1。
+  // 第 16 轮起两种坏法分开报（修法不同：前者查磁盘，后者查是谁写的）。
+  assert.match(check.detail, /1 个文件有问题：1 行解析失败、1 行形状不对/);
   assert.equal(check.items[0].id, LAYOUT.gates, "要点名是哪个文件");
-  assert.match(check.items[0].text, /坏行 1 行 \/ 可读 1 行/);
+  assert.match(check.items[0].text, /解析失败 1 行 \/ 形状异常 1 行 \/ 可读 \d+ 行/);
   // 结论也要跟着变，不能「有 bad 项但 verdict 说清爽」
   assert.equal(result.verdict, "有必须处理的项目");
 });
@@ -99,5 +103,5 @@ test("干净状态时自检这一项是 ok，不制造噪声", () => {
   const check = result.checks.find((row) => row.id === "state-files-corrupt");
   assert.equal(check.severity, "ok");
   assert.equal(check.count, 0);
-  assert.match(check.detail, /个 JSONL 全部可读（坏行 0）/);
+  assert.match(check.detail, /个 JSONL 全部可读（解析失败 0、形状异常 0）/);
 });

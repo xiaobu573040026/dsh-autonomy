@@ -291,7 +291,7 @@ kb/ANCHORS.generated.md  锚点人读视图
 
 **失效模式**：
 - 四段是固定枚举，跨域混合主题（比如"内核 + adb"）会挤在一段里。
-- 没有并发控制之外的版本管理：`writeShard` 是全量重写，两次并发写会互相覆盖（`withLock` 只保护单次写，不保护读-改-写窗口）。
+- 没有并发控制之外的版本管理：`writeShard` 是全量重写，两次并发写会互相覆盖（`withLock` 只保护单次写，不保护读-改-写窗口）。**2026-11-30 第 17 轮修掉其中最痛的三处**：`driver.js` 的 `setObjective` / `updateObjective` / `tick` 都是「读全量 → 改 → 写全量」且锁只包住最后一笔写，实测 12 个并发子进程都自报成功、`updateObjective` 最终只留下 11 条 note（步数账本同理会少记，而少记事后完全看不出来）。改法：三处都走 `store.js` 早有的 `mutateJsonl`（`tick` 走 `mutateSteps` 包 `withLockRetry`），`test/concurrency.test.mjs` 第 4 段锁住「12 个进程各加一条 note，一条都不许丢」。讽刺的是 `mutateJsonl` 的注释里就写着「锁只包住写的话，其中一方最终只剩 0 行」—— 工具在，只是新代码没用它（与 A-142 同类）。`kb.writeShard` 仍是纯 `withLock` 单次写，属已知限制：知识库是幂等全量覆盖（同一分片两次写结果相同，丢的是中间态不是数据）。
 
 ---
 

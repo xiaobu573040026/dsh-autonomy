@@ -128,3 +128,25 @@ test("两个 rewrite 并发：withLockRetry 保证不互相覆盖对方那一笔
   assert.equal(rightClosed, 10, `right 的标记只剩 ${rightClosed}/10 —— 被并发的写回覆盖了`);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("12 个进程同时给同一个目标加 note：一条都不能丢（第 17 轮）", async () => {
+  // 这条测的是 driver.js 的 updateObjective。它原来是「readJsonl 全量 → 改 → rewriteJsonl」，
+  // 而 rewriteJsonl 的锁只包住最后一笔写 —— 读发生在锁外，两个进程交错时后写的一方
+  // 带着旧快照覆盖先写的。2026-11-30 实测：12 个 worker 都自报成功，最终只留下 11 条。
+  //
+  // store.js 早就有 mutateJsonl 治这个病（它的注释里就写着「锁只包住写的话，其中一方
+  // 最终只剩 0 行」），只是 driver.js 没用。这条测试是防止它再退回去。
+  const dir = fresh("objective");
+  const { setObjective, loadObjectives } = await import("../lib/core/driver.js");
+  const target = setObjective(dir, { title: "并发测试：12 个进程同时改这一个目标", nextStep: "起 12 个 worker 各加一条 note" });
+
+  const workers = await Promise.all(Array.from({ length: 12 }, (_, i) => runWorker("objective-worker.mjs", [dir, target.id, String(i)])));
+  const broken = workers.filter((row) => row.code !== 0);
+  assert.equal(broken.length, 0, `worker 自己失败了就不算并发测试：${broken.map((row) => row.stderr).join(" | ")}`);
+
+  const after = loadObjectives(dir, { includeClosed: true }).find((row) => row.id === target.id);
+  const notes = (after?.progress ?? []).map((row) => row.note);
+  const kept = new Set(notes.map((note) => String(note).match(/worker (\d+)/)?.[1]).filter(Boolean));
+  assert.equal(kept.size, 12, `12 条 note 只留下 ${kept.size} 条 —— updateObjective 是不是又退回「读全量→改→写全量」了？`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.31] — 2026-11-30
+
+- 第16轮：解析成功但形状不对的行（{}、{id:null}、["a"]）也会静默消失，readJsonlHealth 一并统计 badShape，自检第11项分开报。第17轮：driver.js 的 setObjective/updateObjective/tick 是读全量→改→写全量且锁只包住最后一笔写，实测12个并发进程只留下11条 note；改走 store.js 早有的 mutateJsonl / withLockRetry，补 test/concurrency.test.mjs 第4段（12进程各加一条 note，一条不许丢）
+
 ## [0.3.29] — 2026-11-30
 
 - 发布脚本加固：5 处 GitHub API 调用全部改成 ghFetch（网络错误与 5xx 退避重试 5 次，4xx 立即返回），第 8 步整段包 try/catch 记 deferred。背景：v0.3.28 首发时 uploads.github.com 连接超时 10s，脚本崩在「tag 已推、Release 已建、资产没传、快照分支没推」的半途，连 stage JSON 都没打印——A-077 换了形态。

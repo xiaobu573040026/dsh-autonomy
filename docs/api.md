@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-11-30T09:15:33.823Z｜文件 19 个｜导出 123 个
+生成时间：2026-11-30T10:39:49.668Z｜文件 19 个｜导出 124 个
 
 ## 速查表（按文件）
 
@@ -45,11 +45,11 @@
 | `lib/core/driver.js` | `peek` | `stateRoot` | 调用 loadSteps(stateRoot)(…) |  |
 | `lib/core/driver.js` | `progressPrompt` | `stateRoot` | 变量 lines |  |
 | `lib/core/driver.js` | `renderDriverState` | `stateRoot` | string \| 变量 lines |  |
-| `lib/core/driver.js` | `resetReportCounter` | `stateRoot` | 无 return（可能抛异常或纯副作用） |  |
+| `lib/core/driver.js` | `resetReportCounter` | `stateRoot` | 调用 mutateSteps(stateRoot, (steps) => {(…) \| 变量 steps |  |
 | `lib/core/driver.js` | `saveSteps` | `stateRoot, steps` | 变量 steps | 是 |
-| `lib/core/driver.js` | `setObjective` | `stateRoot, input` | 变量 existing \| 变量 match \| 对象 | 是 |
-| `lib/core/driver.js` | `tick` | `stateRoot, execution, options = {}` | { due, stalled, count, sinceReport, active, readonlyStreak } |  |
-| `lib/core/driver.js` | `updateObjective` | `stateRoot, id, patch` | 变量 target | 是 |
+| `lib/core/driver.js` | `setObjective` | `stateRoot, input` | 数组（变量名 rows） \| 变量 match \| 数组 \| 变量 saved | 是 |
+| `lib/core/driver.js` | `tick` | `stateRoot, execution, options = {}` | 调用 mutateSteps(stateRoot, (steps) => {(…) \| { due, stalled, count, sinceReport, active, readonlyStreak } |  |
+| `lib/core/driver.js` | `updateObjective` | `stateRoot, id, patch` | null \| 数组（变量名 rows） \| 变量 saved | 是 |
 | `lib/core/economics.js` | `computeKpi` | `stateRoot, { persist = true } = {}` | 对象 | 是 |
 | `lib/core/economics.js` | `decideCompression` | `stateRoot, input` | { recorded, false } \| { pins, recorded, false } \| { pins, recorded, true } | 是 |
 | `lib/core/economics.js` | `loadKpi` | `stateRoot` | 调用 computeKpi(stateRoot, { persist: false }(…) |  |
@@ -123,6 +123,7 @@
 | `lib/core/store.js` | `resolveStateDir` | `{ stateDir, packageRoot }` | 变量 path |  |
 | `lib/core/store.js` | `rewriteJsonl` | `file, rows` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `rotateJsonl` | `file, { keep = 4000, archiveFile = null } = {}` | { rotated, kept, archivedTo, null } \| { rotated, cut, kept, archivedTo, target } | 是 |
+| `lib/core/store.js` | `rowShapeProblems` | `row, keys` | 数组 \| 变量 keys |  |
 | `lib/core/store.js` | `withLock` | `stateRoot, fn` | 调用 withLockPath(path.join(stateRoot, ".lock(…) |  |
 | `lib/core/store.js` | `withLockPath` | `lock, fn` | { ran, false, reason } \| { ran, true, value } | 是 |
 | `lib/core/store.js` | `withLockRetry` | `lock, fn, { tries = 10, waitMs = 50 } = {}` | 数组（变量名 result） |  |
