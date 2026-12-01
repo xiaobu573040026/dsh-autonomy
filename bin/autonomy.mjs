@@ -5,8 +5,12 @@
  * 存在的理由：面板和工具调用都要经过模型；当宿主没起来、或者你想在终端里
  * 直接看"现在到底有几条未决假设"时，需要一个不依赖 LLM 的只读入口。
  *
- * 所有命令都只读状态目录，唯一例外是 `resolve`（关闭一条假设）。
- * 不写任何缓存，不猜测：读不到就直说读不到。
+ * 只读命令（一个字节都不改状态目录）：status / anchors / pending / uptime /
+ * report / audit / selfaudit / review / triage / tools / kpi / panel / dir。
+ * 会写状态的：resolve（关闭一条假设）、mark-evidence（补凭据）、import / export
+ * （锚点 Markdown 文件）、pack import（并入整包）。
+ * 半只读的：kb 与 pinned 名义只读，实际会刷新 kb/PINNED.md 缓存 ——
+ *   那是给压缩器读的缓存文件；脚本用 --json 取数时不会写（persist:false）。
  */
 import path from "node:path";
 import fs from "node:fs";
@@ -23,9 +27,9 @@ import { buildReport, renderReport } from "../lib/core/report.js";
 import { renderSpan, runtimeSpan } from "../lib/core/uptime.js";
 import { renderAudit, selfAudit } from "../lib/core/selfaudit.js";
 import { loadObjectives, loadSteps, renderDriverState } from "../lib/core/driver.js";
-import { renderKpi } from "../lib/core/economics.js";
+import { computeKpi, renderKpi } from "../lib/core/economics.js";
 import { renderCatalog, renderDiscovered } from "../lib/core/catalog.js";
-import { renderPinned, listDomains } from "../lib/core/kb.js";
+import { renderPinned, listDomains, readShard } from "../lib/core/kb.js";
 // 与 HTTP 面板共用同一份快照 —— 两处入口可以有不同排版，不能有不同数字。
 import { buildState } from "../lib/core/state.js";
 import { exportAnchorsMarkdown, importAnchorsFile } from "../lib/core/mdimport.js";
@@ -75,7 +79,11 @@ const USAGE = `dsh-autonomy 命令行
 
 选项：
   --state <dir>       指定状态目录（默认：config.json → 包目录/.state）
-  --json              机器可读输出
+  --json              机器可读输出。只读命令都支持：status / anchors / pending /
+                      uptime / report / audit / selfaudit / review / triage / tools /
+                      kpi / kb / pinned / panel / dir；
+                      resolve / mark-evidence / import / export / pack 是写操作或需要
+                      子命令，不提供 --json（它们的结果直接是人读文本）。
   --out <file>        把输出写成 UTF-8 文件（Windows 上一定要用它代替 > 重定向：
                       PowerShell 的 > 会写成 UTF-16LE，下游 JSON.parse 必炸）
   -h, --help          显示本帮助
@@ -494,6 +502,13 @@ function main() {
     }
 
     case "kpi": {
+      if (options.json) {
+        // 机器可读就直接给原始字段：--json 的意义是不用去解析中文句子。
+        // 口径与面板一致（A-DSH98），数字只此一份。
+        const kpi = computeKpi(stateRoot, { persist: false });
+        emit(`${JSON.stringify({ ...kpi, stateRoot }, null, 2)}\n`);
+        return;
+      }
       emit(`${renderKpi(stateRoot)}\n`);
       return;
     }
@@ -511,6 +526,10 @@ function main() {
 
     case "kb": {
       const domains = listDomains(stateRoot);
+      if (options.json) {
+        emit(`${JSON.stringify({ domains, shards: Object.fromEntries(domains.map((d) => [d, readShard(stateRoot, d)])), stateRoot }, null, 2)}\n`);
+        return;
+      }
       emit(domains.length ? `知识库域：${domains.join(" / ")}\n\n` : "知识库还没有域。\n\n");
       // renderPinned 返回 {count, text}，不是字符串。
       emit(`${renderPinned(stateRoot).text}\n`);
@@ -518,6 +537,12 @@ function main() {
     }
 
     case "pinned": {
+      if (options.json) {
+        // persist:false —— 取数不该改状态目录（PINNED.md 是缓存，人跑命令时才刷新）。
+        const pinned = renderPinned(stateRoot, { persist: false });
+        emit(`${JSON.stringify({ count: pinned.count, total: pinned.total, text: pinned.text, stateRoot }, null, 2)}\n`);
+        return;
+      }
       emit(`${renderPinned(stateRoot).text}\n`);
       return;
     }
@@ -527,6 +552,10 @@ function main() {
       // 拿不到环境变量时给相对路径 + 说明，不编一个端口出来（编端口比不给更糟）。
       const base = String(process.env.DSH_WEB_URL ?? "").replace(/\/+$/, "");
       const path2 = "/dsh-autonomy/api/panel";
+      if (options.json) {
+        emit(`${JSON.stringify({ panel: base ? `${base}${path2}` : path2, state: base ? `${base}/dsh-autonomy/api/state` : "/dsh-autonomy/api/state", webUrlConfigured: Boolean(base), readOnly: true }, null, 2)}\n`);
+        return;
+      }
       if (base) {
         emit(`${base}${path2}\n`);
         emit(`状态数据：${base}/dsh-autonomy/api/state\n`);
@@ -643,6 +672,16 @@ function main() {
     }
 
     case "dir": {
+      if (options.json) {
+        const total = dirSize(stateRoot);
+        const sub = {};
+        for (const key of ["anchors", "kb"]) {
+          const path = at(stateRoot, key);
+          sub[key] = { path, ...dirSize(path) };
+        }
+        emit(`${JSON.stringify({ stateRoot, bytes: total.bytes, files: total.files, sub, steps: readSize(at(stateRoot, LAYOUT.steps)) }, null, 2)}\n`);
+        return;
+      }
       emit(`${stateRoot}\n`);
       const total = dirSize(stateRoot);
       emit(`  总计 ${(total.bytes / 1024).toFixed(1)} KB，${total.files} 个文件\n`);

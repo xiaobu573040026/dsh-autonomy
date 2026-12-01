@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.41] — 2026-12-01
+
+- 第29轮：三个出口的同一问题 —— CLI 19 个命令里 9 个不兑现 --json 承诺，kpi/kb/pinned/panel/dir 补上结构化输出；只读命令 kb/pinned 改为 --json 不写盘；面板未决假设标注全部会话口径
+
 ## [0.3.40] — 2026-12-01
 
 - 第28轮：发布脚本里 push 只保留一处实现（scripts/push-util.mjs：参数齐 + 5 次重试），失败原因统一走 realError（过滤 SSL warning 噪声）；发布脚本与守卫测试搬进源项目并进 files 白名单

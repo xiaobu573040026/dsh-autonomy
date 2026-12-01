@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-01T01:48:41.089Z｜文件 20 个｜导出 125 个
+生成时间：2026-12-01T05:31:57.885Z｜文件 20 个｜导出 125 个
 
 ## 速查表（按文件）
 
@@ -94,7 +94,7 @@
 | `lib/core/kb.js` | `digest` | `stateRoot, domain, budgetChars = 3000` | { text, chars, used, dropped, domains } |  |
 | `lib/core/kb.js` | `listDomains` | `stateRoot` | 变量 fs \| 数组 |  |
 | `lib/core/kb.js` | `readShard` | `stateRoot, domain` | 变量 shard |  |
-| `lib/core/kb.js` | `renderPinned` | `stateRoot, { sessionId = "" } = {}` | boolean \| 需读源码 \| { count, total, text } | 是 |
+| `lib/core/kb.js` | `renderPinned` | `stateRoot, { sessionId = "", persist = true } = {}` | boolean \| 需读源码 \| { count, total, text } | 是 |
 | `lib/core/kb.js` | `writeShard` | `stateRoot, domain, shard` | { path, bytes } | 是 |
 | `lib/core/mdimport.js` | `exportAnchorsMarkdown` | `stateRoot, { title = "ANCHORS.md — 锚点网络（导出）" } = {}` | { text, count, domains } |  |
 | `lib/core/mdimport.js` | `importAnchors` | `stateRoot, entries, { skipIncomplete = true } = {}` | 数组（变量名 rows） \| 对象 |  |

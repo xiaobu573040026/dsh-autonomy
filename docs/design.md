@@ -674,6 +674,45 @@ CLI 与 tools.js 都必须含「数据时刻」。
 必须同步改 `latestActivityTs` 的取数范围（这是第 16 轮 `ROW_SHAPES` 之后的同一个坑：
 新增一种文件，就得让它出现在两个清单里）。
 
+### 2.12 第 29 轮：三个出口的同一个问题，与「机器可读」的承诺
+
+**问题**：面板、CLI、工具三条出口对着同一份 `.state`，同一问题会不会给出三个答案？
+**结论**：数字是对的（都来自 `buildState`），但**口径没写在脸上**，而且 CLI 自己那一层的
+「机器可读」承诺是空的 —— 这两件事在真机上都不会报错，只会让人悄悄算错。
+
+实测出来的三处真缺陷：
+
+1. **`--json` 承诺不兑现**。帮助里写着「--json 机器可读输出」，逐条实测 19 个命令：
+   10 个真给 JSON（status / anchors / pending / uptime / report / audit / selfaudit /
+   review / triage / tools），9 个不给（kpi / kb / pinned / panel / dir / resolve /
+   mark-evidence / import / export / pack）—— 其中前 5 个是只读数据命令，本该给。
+   脚本作者按帮助写 `kpi --json`，拿到的是一句中文句子。
+   **修法**：kpi / kb / pinned / panel / dir 补 `--json` 分支，直接给原始字段
+   （`fidelity`、`fidelityLoose`、`coverage.claimedButWeak`…），不给渲染句子；
+   USAGE 如实列出哪些命令支持哪些不支持。
+2. **只读命令在写状态目录**。`kb` 与 `pinned` 名义只读，实际会 `writeAtomic` 刷新
+   `kb/PINNED.md`（那是给压缩器读的缓存）。而文件头的注释写着「所有命令都只读状态目录」。
+   **修法**：`renderPinned(stateRoot, { persist })` 加开关 —— 人跑命令时刷新缓存，
+   `--json` 取数时 `persist:false`，脚本不改状态目录；注释改成如实说明哪些命令会写。
+3. **口径不明**。面板的未决假设是**全库**（`state.js` 的 pending 不按会话过滤），
+   `autonomy_state` 工具默认只看**本会话** —— 两个数本来就不同（A-DSH98 允许不同口径），
+   但面板上写「未决假设 16」而不说是什么口径，`tools.js` 的注释还写着
+   「面板上写的数字必须是「会拦我的数字」」（与实现相反）。
+   **修法**：面板徽章与卡片标注「全部会话」；`tools.js` 注释改成如实陈述。
+
+**守卫**（`test/cli-json.test.mjs`，8 条）：15 个只读命令的 `--json` 逐条实跑必须能被
+`JSON.parse` 吃下；`kpi --json` 必须是原始字段且空库时 fidelity 为 `null`；`kb --json`
+必须带域与分片；`pinned --json` 不得改写 `PINNED.md`（比对 mtime）；USAGE 里承诺的命令
+必须真能出 JSON；CLI 的 `kpi` 与 `buildState` 的 fidelity 必须逐位相等；面板必须标注口径；
+`tools.js` 顶部与工具描述不许再写死工具数/检查项数。
+
+**为什么值得单列一节**：这一轮抓到的不是「算错」，而是「说得含糊」与「承诺没兑现」。
+两者都不会让任何测试变红 —— 直到有人按帮助写脚本、按字面读数字。
+
+**失效模式**：`--json` 的字段名仍是我手写的（`fidelity`、`coverage.claimedButWeak`…）。
+以后改 KPI 口径时要同步改这里，否则脚本会读到旧字段名 —— 但**读不到**（值是 undefined）
+而不是读到错的数，所以风险比口径变更小。
+
 ## 3. 能力边界（诚实清单）
 
 
@@ -711,9 +750,9 @@ CLI 与 tools.js 都必须含「数据时刻」。
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**36** 个，用例合计 **390** 条
+- 测试文件：**37** 个，用例合计 **398** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**39** 步
+- `npm run verify` 链：**40** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**125** 个（由 `bin/api-report.mjs` 生成）
 
@@ -727,43 +766,44 @@ CLI 与 tools.js 都必须含「数据时刻」。
 <!-- count-tests:steps:start -->
 1. `node test/scenarios/run-all.mjs`
 2. `node --test test/cli.test.mjs`
-3. `node --test test/client.test.mjs`
-4. `node --test test/store.test.mjs`
-5. `node --test test/legacy-migration.test.mjs`
-6. `node --test test/bitemporal.test.mjs`
-7. `node --test test/anchor-time.test.mjs`
-8. `node --test test/contradictions.test.mjs`
-9. `node --test test/gate-observational.test.mjs`
-10. `node --test test/selfaudit.test.mjs`
-11. `node --test test/triage.test.mjs`
-12. `node --test test/pack.test.mjs`
-13. `node --test test/pinned.test.mjs`
-14. `node --test test/state-cache.test.mjs`
-15. `node test/smoke-installed.mjs`
-16. `node --test test/install.test.mjs`
-17. `node --test test/fuzz-state.test.mjs`
-18. `node --test test/concurrency.test.mjs`
-19. `node --test test/judge-matrix.test.mjs`
-20. `node --test test/tools-robust.test.mjs`
-21. `node --test test/recall-quality.test.mjs`
-22. `node --test test/merge-history.test.mjs`
-23. `node --test test/mdimport.test.mjs`
-24. `node --test test/panel-theme.test.mjs`
-25. `node test/panel-behavior.test.mjs`
-26. `node bin/api-report.mjs --check`
-27. `node --test test/report.test.mjs`
-28. `node --test test/config.test.mjs`
-29. `node --test test/coverage.test.mjs`
-30. `node --test test/recalllog.test.mjs`
-31. `node --test test/verify-coverage.test.mjs`
-32. `node --test test/uptime.test.mjs`
-33. `node --test test/state-files.test.mjs`
-34. `node --test test/empty-state.test.mjs`
-35. `node --test test/time.test.mjs`
-36. `node --test test/freshness.test.mjs`
-37. `node --test test/doc-numbers.test.mjs`
-38. `node --test test/release-script.test.mjs`
-39. `node bin/count-tests.mjs --check`
+3. `node --test test/cli-json.test.mjs`
+4. `node --test test/client.test.mjs`
+5. `node --test test/store.test.mjs`
+6. `node --test test/legacy-migration.test.mjs`
+7. `node --test test/bitemporal.test.mjs`
+8. `node --test test/anchor-time.test.mjs`
+9. `node --test test/contradictions.test.mjs`
+10. `node --test test/gate-observational.test.mjs`
+11. `node --test test/selfaudit.test.mjs`
+12. `node --test test/triage.test.mjs`
+13. `node --test test/pack.test.mjs`
+14. `node --test test/pinned.test.mjs`
+15. `node --test test/state-cache.test.mjs`
+16. `node test/smoke-installed.mjs`
+17. `node --test test/install.test.mjs`
+18. `node --test test/fuzz-state.test.mjs`
+19. `node --test test/concurrency.test.mjs`
+20. `node --test test/judge-matrix.test.mjs`
+21. `node --test test/tools-robust.test.mjs`
+22. `node --test test/recall-quality.test.mjs`
+23. `node --test test/merge-history.test.mjs`
+24. `node --test test/mdimport.test.mjs`
+25. `node --test test/panel-theme.test.mjs`
+26. `node test/panel-behavior.test.mjs`
+27. `node bin/api-report.mjs --check`
+28. `node --test test/report.test.mjs`
+29. `node --test test/config.test.mjs`
+30. `node --test test/coverage.test.mjs`
+31. `node --test test/recalllog.test.mjs`
+32. `node --test test/verify-coverage.test.mjs`
+33. `node --test test/uptime.test.mjs`
+34. `node --test test/state-files.test.mjs`
+35. `node --test test/empty-state.test.mjs`
+36. `node --test test/time.test.mjs`
+37. `node --test test/freshness.test.mjs`
+38. `node --test test/doc-numbers.test.mjs`
+39. `node --test test/release-script.test.mjs`
+40. `node bin/count-tests.mjs --check`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
