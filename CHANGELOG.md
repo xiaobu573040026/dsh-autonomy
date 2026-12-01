@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.42] — 2026-12-01
+
+- 第30轮：对外承诺审计 —— README/design 的自检描述补上形状异常、不再写死项数；自检建议文本只留命令（历史移进注释）；新增 test/contract.test.mjs 7 条对外承诺守卫
+
 ## [0.3.41] — 2026-12-01
 
 - 第29轮：三个出口的同一问题 —— CLI 19 个命令里 9 个不兑现 --json 承诺，kpi/kb/pinned/panel/dir 补上结构化输出；只读命令 kb/pinned 改为 --json 不写盘；面板未决假设标注全部会话口径

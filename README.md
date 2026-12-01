@@ -49,9 +49,9 @@
 | `autonomy_goal` | 目标栈：`set` / `update` / `list`。标 `blocked` 必须给 ≥12 字符理由 |
 | `autonomy_context` | 判定单条输出该不该压（`judge`）、看保真度 KPI（`kpi`）、看压缩政策（`policy`） |
 | `autonomy_scan` | 工具自发现：`status`（每个工具的调用/成功率/判定 + 从工具输出里读到的能力清单）、`probe`（尝试枚举注册表，不能就如实说不能）、`diff`（新增/翻转能力） |
-| `autonomy_audit` | 自检十一项：L2 欠证据（只算不可逆/自报/与锚点冲突，**可疑干净不算**）、假设挂太久、孤立锚点、锚点缺反证、域知识库为空、闸门 suppressed 占比、可分诊积压、冷锚点（30 天没被召回）、放弃复核（abandoned 之后又成功过）、召回噪声（命中 ≥3 次，且既没有入边引用、也没有「命中后立刻被写进新锚点 links」的记录）、状态文件坏行（JSONL 里解析失败的条数：`readJsonl` 会给出 `skipped`，但底层老实不代表有人看，这条是唯一的出口）。**纯读**，可以无脑定时跑 |
+| `autonomy_audit` | 自检逐项巡检：L2 欠证据（只算不可逆/自报/与锚点冲突，**可疑干净不算**）、假设挂太久、孤立锚点、锚点缺反证、域知识库为空、闸门 suppressed 占比、可分诊积压、冷锚点（30 天没被召回）、放弃复核（abandoned 之后又成功过）、召回噪声（命中 ≥3 次，且既没有入边引用、也没有「命中后立刻被写进新锚点 links」的记录）、状态文件坏行（JSONL 里**解析失败**的条数，以及**解析成功但形状不对**的行 —— `readJsonl` 会给出 `skipped` 与 `badShape`，底层老实不代表有人看，这条是唯一的出口）。**纯读**，可以无脑定时跑 |
 | `autonomy_triage` | 分诊未决假设：同工具在假设创建**之后**有过成功 → 建议 `refuted` 并给出成功次数；一直没有成功且静默超窗口 → `stale`；仍在复现 → 交人。默认干跑，`apply=true` 才落盘。**永不自动判 `confirmed`** |
-| `autonomy_report` | 交接报告：自检十一项 / 分诊 / 未决（含最久一条挂多久）/ 目标栈 / 锚点网络（按域·类型·置信度）/ 数据体量 / **运行跨度**，打成一份能带走的 Markdown。**纯读**，数字全部现算，不接受缓存。`section` 可只取一节 |
+| `autonomy_report` | 交接报告：自检逐项巡检 / 分诊 / 未决（含最久一条挂多久）/ 目标栈 / 锚点网络（按域·类型·置信度）/ 数据体量 / **运行跨度**，打成一份能带走的 Markdown。**纯读**，数字全部现算，不接受缓存。`section` 可只取一节 |
 
 ---
 
@@ -122,7 +122,7 @@ node bin/autonomy.mjs export ..\refs\ANCHORS.export.md  # 反向导出成同样�
 node bin/autonomy.mjs anchors contradictions  # 冲突候选：同标题 fact 差异大 / 共享 ≥2 触发词
 node bin/autonomy.mjs anchors refs A-001      # 入边：撒手之前先看清谁会跟着失效
 node bin/autonomy.mjs triage [--apply]        # 分诊：同一工具之后跑通过的那些假设可以关（默认干跑）
-node bin/autonomy.mjs audit                   # 自检十一项：L2 欠账 / 挂太久 / 孤立锚点 / 冷锚点 / 召回噪声…（别名 `selfaudit`）
+node bin/autonomy.mjs audit                   # 自检逐项巡检：L2 欠账 / 挂太久 / 孤立锚点 / 冷锚点 / 召回噪声…（别名 `selfaudit`）
 node bin/autonomy.mjs review                  # 放弃复核：abandoned 里「后来其实能用」的
 node bin/autonomy.mjs report [--out f.md]     # 交接报告七节，纯读现算
 node bin/autonomy.mjs pack export f.json      # 可移植包：只收结论（锚点/知识库/教训），不收流水账
@@ -229,11 +229,11 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 40 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 41 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
-node --test test/selfaudit.test.mjs  # 自检十一项口径，22 个用例（可疑干净不算欠账 / 冷锚点只报 warn / 召回噪声看命中·被引用·入边三条 / 纯读不改文件 / 只有 bad 才注入 / 小结必须列出待补项标题）
+node --test test/selfaudit.test.mjs  # 自检口径，22 个用例（可疑干净不算欠账 / 冷锚点只报 warn / 召回噪声看命中·被引用·入边三条 / 纯读不改文件 / 只有 bad 才注入 / 小结必须列出待补项标题）
 node --test test/recalllog.test.mjs  # 召回日志回填，7 个用例（写锚点即回填「用上了」/ 幂等 / 只回填最近 400 条窗口 / 脏 id 不污染 / 文件缺失不抛）
 node --test test/report.test.mjs     # 交接报告七节齐全 + 纯读不改文件 + 空库不编造「最久一条」+ 与 pending 同口径，6 个用例
 node --test test/uptime.test.mjs      # 运行跨度：空库=empty / 不足 1 小时=short / 注册缺工具=unverified，7 个用例
@@ -258,6 +258,7 @@ node --test test/tools-robust.test.mjs   # 11 个工具 × 9 类垃圾参数，8
 node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序对照），8 条
 node test/panel-behavior.test.mjs        # 面板前端真执行，43 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，4 条（浅色覆盖 / 深色默认 / 状态色走变量）
+node --test test/contract.test.mjs        # 对外承诺守卫，7 条（README/design 不许写死自检项数 / 描述与实现同口径 / 建议文本不许混历史 / manifest 的 inject 覆盖实际用到的服务）
 node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（125 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
