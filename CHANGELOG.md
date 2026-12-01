@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.43] — 2026-12-01
+
+- 第31轮：出错时说的是不是人话 —— registration 三态（读到了/读失败/还没读到），panel 不再把没读到写成文件不存在；autonomy_state 新增工具注册小节（宿主拒收工具的唯一现场）；新增 test/error-text.test.mjs 4 条文案守卫
+
 ## [0.3.42] — 2026-12-01
 
 - 第30轮：对外承诺审计 —— README/design 的自检描述补上形状异常、不再写死项数；自检建议文本只留命令（历史移进注释）；新增 test/contract.test.mjs 7 条对外承诺守卫
