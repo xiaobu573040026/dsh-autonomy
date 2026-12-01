@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.47] — 2026-12-01
+
+- 第 35 轮：账本字段改名的向前兼容 —— 修 L2 待补证据列表漏读 levelReasons 导致原因静默变空；新增 test/ledger-compat.test.mjs（5 条，含守卫有效性自检）
+
 ## [0.3.46] — 2026-12-01
 
 - 第 34 轮：账本语义字典 docs/state-schema.md + 字段多义词改名（open→openHypotheses、reasons→levelReasons）+ 宿主 cwd 前缀不再挤掉命令开头 + 陈旧临时文件自动清理

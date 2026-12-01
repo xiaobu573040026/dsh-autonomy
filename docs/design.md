@@ -871,9 +871,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**42** 个，用例合计 **430** 条
+- 测试文件：**43** 个，用例合计 **435** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**45** 步
+- `npm run verify` 链：**46** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**130** 个（由 `bin/api-report.mjs` 生成）
 
@@ -930,6 +930,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 43. `node --test test/kpi-reconcile.test.mjs`
 44. `node --test test/redact.test.mjs`
 45. `node --test test/state-schema.test.mjs`
+46. `node --test test/ledger-compat.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
