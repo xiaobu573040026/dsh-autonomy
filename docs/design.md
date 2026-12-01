@@ -788,6 +788,52 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 守卫立刻抓到我自己那一行（A-170 同样的坑，第 30 轮已经踩过一次）。
 判据写成「行为」（不许出现某串）时，注释里提到那个串也算数 —— 所以注释改用不含被禁串的说法。
 
+### 2.17 第 32 轮：派生值能不能被独立重算
+
+前 31 轮都在查「算得对不对」「承诺兑不兑现」「话说得对不对」。
+这一轮查一个更根本的问题：**面板上的数字，别人能不能自己算一遍。**
+
+**方法**：写 `work/tmp/reconcile-32.mjs` —— 不 import 实现里的任何计算函数，
+只读 `.state` 下的账本文件、按字面口径重算，再和 `buildState()` 吐出来的字段逐个对比。
+
+**结果**：面板/实现侧的数字与独立重算**逐项一致**（闸门判定次数、事件条数、未决假设数、
+目标数、锚点数、观测工具数、不可压条目总数、标称覆盖数、保真度）。
+唯一"对不上"的那条是我自己挑错了对比源 —— 拿 `evidence-ledger` 里出现过的
+32 个工具名去比全量观测的 79 个。查证 `tools.json` 的 79 个条目 `calls` 全 ≥ 1 且都有
+`lastSeen`，面板的数字是真的。（这正是 AGENTS 第二十原则：一次对不上只说明这一次对不上。）
+
+**但对到凭据那一层，发现了一个真缺陷**：
+
+标称覆盖 201 条拆开看是：callId 凭据 **0** 条 + pins 凭据 101 条 + 历史标记 100 条。
+其中历史标记那批（账本里有 `coveredBy`、没有 `coveredVia`）是靠
+「按现在这把尺子（`discriminatingPins`）重判」算进硬覆盖的 ——
+**账本里没有记它命中了哪个词**。而面板、CLI、工具三处都把这批和另外 101 条一起叫「有凭据」。
+
+这就是「数字算得对，但说不出凭什么」的典型：尺子（通用词表）会变，
+今天算硬覆盖的同一批行，明天尺子一改可能就不算了，而账本解释不了为什么今天算。
+
+**修法**（只报告、不写盘 —— 读指标不改账本）：
+
+- `lib/core/economics.js` 的 `computeKpi` 新增 `coverage.legacyRejudged`
+  （历史标记里按当前尺子算硬覆盖的条数）与 `coverage.legacyRejudgedWords`
+  （这些行当前命中的词，top 8）；只在内存里算。
+- 四处出口都把「有凭据」拆开说：
+  - `lib/tools.js`（autonomy_state）：`硬覆盖 N（其中 M 条账本里写着命中了哪些词）`
+    + 一行「其中 K 条是历史标记、按当前尺子重判（账本没记凭据；尺子变了判定就会变）｜当前尺子命中的词：…」
+  - `lib/core/economics.js` 的 `renderKpi`（CLI）：同口径。
+  - `bin/autonomy.mjs` 的 status 摘要行：同口径（压缩版）。
+  - `lib/client.js` 面板卡片注释：`另有 N 条标了覆盖但无凭据；M 条按当前尺子重判，账本没记凭据`。
+
+**守卫**：`test/kpi-reconcile.test.mjs` ——
+① `hardCovered` / `claimedButWeak` / `legacyRejudged` 能被测试文件自己独立重算出来；
+② 重判命中的词必须能当场看到（且通用词不算凭据）；
+③ `computeKpi(persist:false)` 时账本一个字节都不动；
+④ 四处出口都要提 `legacyRejudged`，且工具/CLI/面板分别说出「按当前尺子重判」；
+⑤ `autonomy_state` 那个出口说的不能比面板更含糊。
+
+**教训**：对账要**逐层**对 —— 总量对得上不代表凭据说得清；
+「有凭据」这种括注里的三个字，是最容易被自己糊弄过去的地方。
+
 ## 3. 能力边界（诚实清单）
 
 
@@ -825,9 +871,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**39** 个，用例合计 **409** 条
+- 测试文件：**40** 个，用例合计 **414** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**42** 步
+- `npm run verify` 链：**43** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**125** 个（由 `bin/api-report.mjs` 生成）
 
@@ -881,6 +927,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 40. `node bin/count-tests.mjs --check`
 41. `node --test test/contract.test.mjs`
 42. `node --test test/error-text.test.mjs`
+43. `node --test test/kpi-reconcile.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |

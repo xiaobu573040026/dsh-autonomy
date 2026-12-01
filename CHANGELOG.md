@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.44] — 2026-12-01
+
+- 第32轮：派生值能不能被独立重算 —— 标称覆盖里那批历史标记（账本有 coveredBy、无 coveredVia）其实没记凭据，现在单独报出 legacyRejudged 条数与当前尺子命中的词，面板/CLI/工具三处口径一致
+
 ## [0.3.43] — 2026-12-01
 
 - 第31轮：出错时说的是不是人话 —— registration 三态（读到了/读失败/还没读到），panel 不再把没读到写成文件不存在；autonomy_state 新增工具注册小节（宿主拒收工具的唯一现场）；新增 test/error-text.test.mjs 4 条文案守卫
