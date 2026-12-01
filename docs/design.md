@@ -633,6 +633,47 @@ Release 附件以 `dsh-autonomy-v0.3.15.zip` 为例：74 个文件 = `test/` 40 
 **失效模式**：`fmtLocalTime` 只能修**展示**。如果哪天有人把本地时间写进状态文件，
 排序会在跨时区的机器上错乱，而本机永远看不出来 —— 这一条只能靠 code review 守。
 
+### 2.13 数据新鲜度（第 25 轮审查补，2026-12-01）
+
+审的问题：**快照很旧时，面板会不会假装新鲜？**
+
+事故现场：四个出口各说各话，而且都在说「刚刚」。
+
+| 位置 | 原来的写法 | 后果 |
+|---|---|---|
+| `lib/client.js` fetch | `await fetch(STATE_URL, {...})`，无超时 | 宿主一卡，请求永远 pending，`await` 永不返回 → 界面永远停在旧数据上，页脚还写着「每 5 秒刷新」 |
+| `lib/client.js` 状态 | 只有 `kind`（loading/ready/failed） | 分不清「数据在动」与「轮询已死」；读失败只说「读取状态失败」，不知道是刚坏还是坏了半小时 |
+| `lib/core/state.js` 快照 | 只有 `at: new Date().toISOString()` | `at` 是**读取时刻**不是**数据时刻**。插件三小时没人用时 `at` 每次读都是现在 → 页脚显示一个崭新的时间戳，数字其实三小时没动 |
+| `lib/panel.js` 顶部徽章 | `new Date().toLocaleTimeString('zh-CN')` | 浏览器当前时间，和这份数据毫无关系，却摆在最显眼的位置 |
+
+修法：
+
+1. **快照分两个时刻**（`lib/core/state.js`）：新增 `dataAt`（底层 gates 与 events 里最新的
+   `ts`，取两者较新）与 `dataAgeMs`（数据年龄，毫秒）。空库时两个都是 `null` ——
+   没数据就是没数据，不是 0、也不是现在。
+2. **客户端 fetch 有上限**（`lib/client.js`）：`FETCH_TIMEOUT_MS = 8000` + `AbortController`
+   真掐断；超时的错误文案单列（「读取超时（N 秒没有响应）」），不混进普通错误 ——
+   用户要知道是超时不是被拒绝。
+3. **记「上一次成功读取」**：成功时记下浏览器时刻，失败时一并报出；页脚写「上一次成功读取 …」。
+4. **页脚分成两行**：「读取于 …（本地时间 · 每 5 秒刷新）」与「数据最新于 … · N 分钟前」。
+   以前只有一个「快照」字样，读起来像「数据是此刻的」。
+5. **数据很久没变要主动说明**：超过 10 分钟没变化，页面顶部出现一条「这些数字最后一次变化于
+   … 前 —— 期间没有新的闸门判定或状态变动（不用插件时就是这样，不是坏了）」。
+   不用插件不是故障，但界面不能假装在动。
+6. **三个入口一个答案**：`lib/panel.js` 顶部徽章改为显示读取时刻与数据年龄；
+   `bin/autonomy.mjs status` 与 `lib/tools.js` 的 `autonomy_state` 各加一行「数据时刻」。
+
+守卫（`test/freshness.test.mjs`，9 条）：服务端两个时刻必须不同、空库必须是 `null`、
+events 的时刻更新时要取 events、客户端必须定义超时且 fetch 真带 `signal`、超时文案单列、
+必须有「上一次成功读取」、页脚必须同时含「读取于」与「数据最新于」且**不许再出现
+`"快照"` 字样**、必须有 `staleHint`、panel.js 不许出现 `toLocaleTimeString('zh-CN')`、
+CLI 与 tools.js 都必须含「数据时刻」。
+
+**失效模式**：这套判断依赖服务端 `dataAt` 正确。若某天有人只写 `events.jsonl` 之外的
+文件（比如新的 `.jsonl`），那部分数据的「最新时刻」不会被算进去 —— 下次加新的状态文件时，
+必须同步改 `latestActivityTs` 的取数范围（这是第 16 轮 `ROW_SHAPES` 之后的同一个坑：
+新增一种文件，就得让它出现在两个清单里）。
+
 ## 3. 能力边界（诚实清单）
 
 
@@ -667,13 +708,68 @@ Release 附件以 `dsh-autonomy-v0.3.15.zip` 为例：74 个文件 = `test/` 40 
 
 `npm run verify` → `node test/scenarios/run-all.mjs && node --test test/cli.test.mjs && node --test test/client.test.mjs && node test/smoke-installed.mjs`。
 
-八个场景共 **298 条断言**（38 / 35 / 43 / 51 / 19 / 21 / **59** / 32）、CLI **18 条**、客户端面板 **22 条**（三槽 / 侧栏 label 函数 / main 页 / 完整页滚动与 `flexShrink` / 三条静态契约）、安装烟测 **25 条**、状态损坏 fuzz **28 条**、并发实测 **3 条**、judge 真值表 **18 条**、工具健壮性 **7 条**、召回质量 **8 条**、合并历史 **5 条**、Markdown 导入 **10 条**、面板前端行为 **42 条**、bi-temporal 区间与改判 **12 条**、自检口径 **21 条**、可移植包 **10 条**、假设分诊与放弃复核 **14 条**、锚点侧 bi-temporal 与入边索引 **8 条**、同概念不同说法 **6 条**、只读判定与降噪 **9 条**、账本改名迁移 **5 条**、交接报告 **6 条**、运行跨度 **5 条**、工具名一致性 **1 条**、覆盖守卫 **5 条** —— 合计 **623 条断言**；`npm run verify` 共 **29 步**（末尾 `api-report --check` 校验 **118 个导出**的签名表与源码一致），全部通过，退出码 0（2026-11-30 02:3x，加上交接报告模块后重跑）。
+测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
+
+<!-- count-tests:start -->
+- 测试文件：**35** 个，用例合计 **381** 条
+- 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
+- `npm run verify` 链：**38** 步
+- 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
+- 导出：**125** 个（由 `bin/api-report.mjs` 生成）
+
+> 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
+> 而 `--check` 会在 verify 链里把不一致变成红灯。
+<!-- count-tests:end -->
+
+逐个测试文件的用例数明细在 [`docs/test-counts.md`](test-counts.md)，同样由脚本生成。
+`npm run verify` 链的每一步对应关系：
+
+<!-- count-tests:steps:start -->
+1. `node test/scenarios/run-all.mjs`
+2. `node --test test/cli.test.mjs`
+3. `node --test test/client.test.mjs`
+4. `node --test test/store.test.mjs`
+5. `node --test test/legacy-migration.test.mjs`
+6. `node --test test/bitemporal.test.mjs`
+7. `node --test test/anchor-time.test.mjs`
+8. `node --test test/contradictions.test.mjs`
+9. `node --test test/gate-observational.test.mjs`
+10. `node --test test/selfaudit.test.mjs`
+11. `node --test test/triage.test.mjs`
+12. `node --test test/pack.test.mjs`
+13. `node --test test/pinned.test.mjs`
+14. `node --test test/state-cache.test.mjs`
+15. `node test/smoke-installed.mjs`
+16. `node --test test/install.test.mjs`
+17. `node --test test/fuzz-state.test.mjs`
+18. `node --test test/concurrency.test.mjs`
+19. `node --test test/judge-matrix.test.mjs`
+20. `node --test test/tools-robust.test.mjs`
+21. `node --test test/recall-quality.test.mjs`
+22. `node --test test/merge-history.test.mjs`
+23. `node --test test/mdimport.test.mjs`
+24. `node --test test/panel-theme.test.mjs`
+25. `node test/panel-behavior.test.mjs`
+26. `node bin/api-report.mjs --check`
+27. `node --test test/report.test.mjs`
+28. `node --test test/config.test.mjs`
+29. `node --test test/coverage.test.mjs`
+30. `node --test test/recalllog.test.mjs`
+31. `node --test test/verify-coverage.test.mjs`
+32. `node --test test/uptime.test.mjs`
+33. `node --test test/state-files.test.mjs`
+34. `node --test test/empty-state.test.mjs`
+35. `node --test test/time.test.mjs`
+36. `node --test test/freshness.test.mjs`
+37. `node --test test/doc-numbers.test.mjs`
+38. `node bin/count-tests.mjs --check`
+<!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
 |---|---|---|---|
-| `s1-false-fact.mjs` | 把全 0 输出当成"内核拒绝了" | 37 | 全 0 → `H-001/all-zero`；**不可逆调用被 cancel**；**普通写文件必须放行**（真宿主死锁的反面对照）；**同工具换样本仍放行**；`read` 与 `autonomy_state` 始终放行；证据 <12 字符拒绝；pre-step 注入 structure 合法且同 turn 不重复注入；上游 cancel 不被覆盖；**「不可压缩约束」由磁盘重注入**；**失败证据登记为不可重跑**；**`value` 包装与标量返回值仍被正确分类** |
+| `s1-false-fact.mjs` | 把全 0 输出当成"内核拒绝了" | 38 | 全 0 → `H-001/all-zero`；**不可逆调用被 cancel**；**普通写文件必须放行**（真宿主死锁的反面对照）；**同工具换样本仍放行**；`read` 与 `autonomy_state` 始终放行；证据 <12 字符拒绝；pre-step 注入 structure 合法且同 turn 不重复注入；上游 cancel 不被覆盖；**「不可压缩约束」由磁盘重注入**；**失败证据登记为不可重跑**；**`value` 包装与标量返回值仍被正确分类** |
 | `s2-one-failure.mjs` | 只试两条通道就判死 | 35 | 软闸门允许换样本；同指纹聚合 `occurrences` 累加；**重试豁免不覆盖不可逆**；`maxOpen` 达成后硬拦；`autonomy_anchor` 硬拦期仍可用；links 指向不存在 id 被拒；**verified 缺 evidence 被拒**；`fastboot` 三次全失败 → `suspect-unusable` 且文案含"这里用不了"；**能力清单发现**（`toolbox` 输出 → `jadx` / `mcp__windows__Screenshot`）+ **来源白名单的负对照**（同一段噪声从 `read` 出来不登记，从 `toolbox` 出来必须登记）|
-| `s3-compression.mjs` | 压缩丢掉两笔 store 的顺序约束 | 38 | 含 offset + 顺序约束 → 不可压 `carries-numbers-or-constraints`；失败证据不可压；KPI 只报保真度不报 token；写锚点后 covered/fidelity 上升；`PINNED.md` 落盘；知识库拒绝不存在的 anchorId；**不传 outcome 时自动判结果类别**（`all-zero`）；**判级真的接上**（`conflictsWithBelief` → L2 `conflicts-with-anchor`、`command` 含 `dd of=/dev/mem` → L2 `irreversible`、L0 说「不必留证据」）|
+| `s3-compression.mjs` | 压缩丢掉两笔 store 的顺序约束 | 43 | 含 offset + 顺序约束 → 不可压 `carries-numbers-or-constraints`；失败证据不可压；KPI 只报保真度不报 token；写锚点后 covered/fidelity 上升；`PINNED.md` 落盘；知识库拒绝不存在的 anchorId；**不传 outcome 时自动判结果类别**（`all-zero`）；**判级真的接上**（`conflictsWithBelief` → L2 `conflicts-with-anchor`、`command` 含 `dd of=/dev/mem` → L2 `irreversible`、L0 说「不必留证据」）|
 | `s4-goal-and-panel.mjs` | **不是事故，是覆盖缺口**：模块 7 的主接口零断言 | 51 | 目标 title <4 字符被拒且**不抛异常**（返回可读文本）；blocked 缺原因/原因短于 12 字符都拒；非法 status 拒；done 后仍可追溯；**走满 `reportEvery` 步数后 pre-step 注入 `form=progress`**；注入后计数器清零（不每步都催）；走满下一轮会重新催；`maxInjectPerStep=1` 时只注入 1 条；**webServer 路由真的被注册**且 handler 返回六段数据；**无 webServer 时静默降级不记 error**；**`registration` 字段存在且无注册失败时 `ok.length === 8`**；**删掉 `registration.json` 后重新调 handler → `registration === null`**（不知道 ≠ 是零）；**HTML 控制台路由**（>2000 字符、`text/html; charset=utf-8`、`no-store`、完整文档、只读无写按钮、带 `setInterval` 与错误条容器）；**系统提示 section 无状态**（写入目标后 section 文本不变，动态内容一律走 pre-step 注入，A-DSH49）|
 | `s5-negative-claim.mjs` | **事故 1 的语言层本身**：把「我没找到方法」写成「这条路不成立」 | 19 | 检测器认出「不成立」/事故原话「无法复用」/`not possible`；**不把「暂未找到方法」当成否定性断言**；「vendor 的 .so 无法复用」+evidence 但无 samples → 拒绝，文案含「第二十原则」「EDQUOT」「暂未找到方法」；**2 条样本仍拒且提示「还差 1 条」**；样本条目 <6 字符拒；3 条样本写入成功且 `record.samples.length === 3`、`negativeClaim === true`；**诚实措辞（暂未找到方法）无需样本即可写入**；肯定性断言带 samples 也合法 |
 | `s6-l2-evidence.mjs` | **模块 2 的最后一环缺调用点**：`gateLevel()` 写好了但没人调 | 21 | 不可逆操作**不被拦**（该做）；判级记录 `level=L2` / `reasons` 含 `irreversible` / `evidenceRef=null`；`unresolvedL2` 查得出欠账；面板与 `pre-step` 都把它摆到眼前（文案含「不是「不许做」」）；带 `sourceCallId` 写锚点会回显销账；销账后欠账归零、面板不再显示；**重复销账幂等**；普通读操作不留账；`gates.jsonl` 有坏行时统计仍工作；**临时目录在包内 `.test-tmp/`（AGENTS.md 第二十四条）** |
@@ -724,7 +820,7 @@ chaos engineering 的"主动去找故障"而不是等告警）：
 「下一步该干什么」顶掉 —— 那是把噪声放在信号前面。判据抽成纯函数 `auditReminder()`
 （可测），注入点在 `injectReminders` 的第 6 类，排在最后，抢不过任何人。
 
-| `s7-gate-livelock.mjs` | **插件自己制造的事故**：装进真 profile 后把自己和整个会话锁死（见 §0.1） | 59 | F1 自己拦下的调用**不产生新假设**（`1 → 1`）；F7 `read` 不存在的文件不建假设但留 `probe-miss` 痕迹，写入类报 ENOENT 仍是失败；F8 `read` 读到源码里的 `Unexpected token` 不判可疑，同一段文字从 `pwsh` 出来必须判可疑（负对照的负对照）；**F8b/F8c 查询类 shell**（`Get-Content` / `Select-String` / `Test-Path`）的输出是数据、ENOENT 算探测，带写入重定向的命令仍扫词；**F8d 自报告命令**（`npm run verify` 退出码 0）不判可疑，但普通 `node build/check.mjs` 输出同样文字仍判可疑；F3 `maxOpen=2` 时 open 恰好 2 条、超出记 `suppressed`；F9 A 会话的假设不拦 B 会话、但仍拦 A 自己的不可逆操作、B 的上下文里不出现 A 的假设；**F9 回执与视图**：关闭本会话唯一假设后回执说「本会话已放行」+「另有 1 条来自其他会话」而不是拿全量数字吓唬人；`autonomy_state` 默认只报本会话（标题写明）、点出别处还有几条、给出 `scope=all` 入口，本会话列表里不混入别会话那条，`scope=all` 看得到它且两种视图条数差正好是那 1 条；F4 hard 之后 `acp_status`/`skill`/`skill_catalog`/`toolbox`/`read`/`grep` 全部放行、重复同一工具仍拦、换路径放行；F6/F5 8 个工具全注册失败时闸门自动降级为不拦 + error 级日志 + 注入「闸门已降级」；**有未决假设时 `edit` 放行**（真宿主里正是它被锁死，导致连修复都做不了）；**F8e 跨边界命令**（`wsl.exe ...; adb.exe push ...`）输出里的 `socket(NETLINK_XFRM) -> -1 errno=13 (Permission denied)` 是**被测内核的返回值**，不判可疑，但必须留 `kind=exempt` 的 `cross-boundary` 痕迹（将来看见「明明有可疑字样却没建假设」能查到是这条放过的），`wsl.exe` 只作为参数出现时仍判可疑 —— 真机 H-149/H-152/H-153 三条同族假设就是这条缺陷喂出来的；**F8f 真机工具名**：宿主的工具叫 `ops_inspect_local_file` / `ops_bash`，而豁免表写的是 `read` / `bash`，实测 `.state/gates.jsonl` 里 `ops_inspect_local_file` 32 次、`ops_bash` 68 次、`ops_grep` 6 次 suspicious-clean —— **判据按字面量比名字，等于在真机上一句都没生效**；改成 `TOOL_ALIASES` + `canonicalToolName()` 后两者同判，负对照（`ops_bash` 跑 `node build/check.mjs`）仍判可疑；**F14 `ABORTED_BEFORE_DISPATCH` 不产生假设**（调用根本没派发出去，证明不了能力不存在，而且它会自我喂养）+ 留下 `external-abort` 痕迹 + **对照：真实失败仍然记假设**（豁免只针对外部中断）|
+| `s7-gate-livelock.mjs` | **插件自己制造的事故**：装进真 profile 后把自己和整个会话锁死（见 §0.1） | 62 | F1 自己拦下的调用**不产生新假设**（`1 → 1`）；F7 `read` 不存在的文件不建假设但留 `probe-miss` 痕迹，写入类报 ENOENT 仍是失败；F8 `read` 读到源码里的 `Unexpected token` 不判可疑，同一段文字从 `pwsh` 出来必须判可疑（负对照的负对照）；**F8b/F8c 查询类 shell**（`Get-Content` / `Select-String` / `Test-Path`）的输出是数据、ENOENT 算探测，带写入重定向的命令仍扫词；**F8d 自报告命令**（`npm run verify` 退出码 0）不判可疑，但普通 `node build/check.mjs` 输出同样文字仍判可疑；F3 `maxOpen=2` 时 open 恰好 2 条、超出记 `suppressed`；F9 A 会话的假设不拦 B 会话、但仍拦 A 自己的不可逆操作、B 的上下文里不出现 A 的假设；**F9 回执与视图**：关闭本会话唯一假设后回执说「本会话已放行」+「另有 1 条来自其他会话」而不是拿全量数字吓唬人；`autonomy_state` 默认只报本会话（标题写明）、点出别处还有几条、给出 `scope=all` 入口，本会话列表里不混入别会话那条，`scope=all` 看得到它且两种视图条数差正好是那 1 条；F4 hard 之后 `acp_status`/`skill`/`skill_catalog`/`toolbox`/`read`/`grep` 全部放行、重复同一工具仍拦、换路径放行；F6/F5 8 个工具全注册失败时闸门自动降级为不拦 + error 级日志 + 注入「闸门已降级」；**有未决假设时 `edit` 放行**（真宿主里正是它被锁死，导致连修复都做不了）；**F8e 跨边界命令**（`wsl.exe ...; adb.exe push ...`）输出里的 `socket(NETLINK_XFRM) -> -1 errno=13 (Permission denied)` 是**被测内核的返回值**，不判可疑，但必须留 `kind=exempt` 的 `cross-boundary` 痕迹（将来看见「明明有可疑字样却没建假设」能查到是这条放过的），`wsl.exe` 只作为参数出现时仍判可疑 —— 真机 H-149/H-152/H-153 三条同族假设就是这条缺陷喂出来的；**F8f 真机工具名**：宿主的工具叫 `ops_inspect_local_file` / `ops_bash`，而豁免表写的是 `read` / `bash`，实测 `.state/gates.jsonl` 里 `ops_inspect_local_file` 32 次、`ops_bash` 68 次、`ops_grep` 6 次 suspicious-clean —— **判据按字面量比名字，等于在真机上一句都没生效**；改成 `TOOL_ALIASES` + `canonicalToolName()` 后两者同判，负对照（`ops_bash` 跑 `node build/check.mjs`）仍判可疑；**F14 `ABORTED_BEFORE_DISPATCH` 不产生假设**（调用根本没派发出去，证明不了能力不存在，而且它会自我喂养）+ 留下 `external-abort` 痕迹 + **对照：真实失败仍然记假设**（豁免只针对外部中断）|
 | `s8-bounded-growth.mjs` | **第三次覆盖审计的产物**：不看「拦得住吗」，看「跑久了会不会烂」 | 32 | `rotateJsonl` 主文件只留最近 keep 行、**归档 + 主文件 = 原始行数（一条都没丢）**、保留的是最近而非最早、未达阈值一动不动；`compactPending` **open 一条都没丢**（静默丢一条 open = 悄悄放行一次）、只留最近 keepClosed 条已关闭、归档后 `loadPending` 仍看得见 open；`recentFailures` 接线（`autonomy_scan tool=pwsh` 输出「## pwsh 最近 1 次失败原文」+ 原始错误）；`COMPRESSION_POLICY` 单一真源（工具输出的政策与常量逐行一致）；`consistency` 接线（两条同域锚点触发词重叠 → 面板报「可能冲突」并点名 `A-001`/`A-002`）；**`verify-host` 不再把 catalog 元信息当工具**（`version`/`builtAt`/`probe`/`entries`/`knownNames` 全部不出现，只留 `entries` 里的真工具）；**四个配置键终于有断言**：`stallAfter=2` 时第 3 次只读就报停滞（原来 `Math.max(10,…)` 把 2 静默抬成 10）、`stallAfter` 默认 20 时 3 次不算停滞、`injectEnabled=false` 一个提醒都不注入但假设照样建、`audit=false` 不写 `gates.jsonl`、`allowFirstAnchorWithoutLinks=false` 时首锚点无 links 也被拒 |
 
 `s4` 是覆盖审计的产物：grep 全仓库发现 `autonomy_goal` 与 `webServer` 在测试里出现 **0 次**。「永不停止驱动器」的唯一接口从没被测过 —— 一个模块有零条断言，它不是"实现了"，是"写了"。写 s4 的过程中它立刻抓到一个真缺陷：`reportEvery=3` 被 `Math.max(5, …)` 静默抬到 5（配置写了但不生效，且没有任何地方告诉你）→ 已改为精确执行。
@@ -741,7 +837,7 @@ chaos engineering 的"主动去找故障"而不是等告警）：
 
 这条规则可以推广：**任何"不该发生 X"的断言，都要配一条"同样的输入在该发生的地方确实发生了"。** 否则你测的可能是另一个更早生效的过滤器。
 
-另有 `test/smoke-installed.mjs`：用**真 profile 的模块解析**（`createRequire(profile/package.json)`）加载插件，验证 `export const name`、8 个工具、3 条钩子、bundle patch 行、profile 注册表。**20 条断言**全绿。
+另有 `test/smoke-installed.mjs`：用**真 profile 的模块解析**（`createRequire(profile/package.json)`）加载插件，验证 `export const name`、全部工具都注册成功、全部钩子都挂上、bundle patch 行、profile 注册表。断言条数见 [`docs/test-counts.md`](test-counts.md) —— 那是 `node bin/count-tests.mjs` 实跑生成并自动同步的，写死在这里的第二天就会过期（这就是本文件里曾经写着「20 条断言」而实际是 25 条的原因）。
 这一步抓到了一个本地测试永远抓不到的缺陷：插件**没有导出 `name`**（本地相对路径 import 也能 apply，所以一直没暴露）。
 
 它后来又多了七条**形状**断言（`output.schema` + `output.render` 可调用、`parameters.type === "object"` 且有 `properties`、工具名符合宿主命名规则、`description` 不空、`execute` 是函数、`render({}, "hello")` 返回 `[{type:"text",text:"hello"}]`、`render({}, null)` 返回空串而不是 `"null"`）。理由就是上面那条 F10 —— **假 ctx 的 `register` 是恒等收集，什么都不校验**，所以"宿主会拒收什么"这件事必须由测试自己补上，不能指望替身。严格化之后仍然全绿，说明修复在模块层是对的；宿主是否真的接受，只能等重启后用 `.state/registration.json` 判。

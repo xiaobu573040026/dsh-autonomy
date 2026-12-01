@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.39] — 2026-12-01
+
+- 第27轮：文档里的规模数字改为由脚本计算（bin/count-tests.mjs 唯一口径：node:test 静态数 + 自制 harness 真跑数 + 工具数实读 lib/tools.js），--check 进 verify 链当红灯；修 README 9 处过期数字与 1 处自相矛盾的工具数
+
 ## [0.3.38] — 2026-11-30
 
 - 界面第二版：截断必须自报（目标12/假设15/工具24 条要写「共 N 条」）、全新安装给一条说明而不是六个 0、保真度分母为 0 时不再解释一个不存在的比值、页脚快照时间转本地并标注；test/client.test.mjs 27 条（新增截断/空库/ISO 三条）

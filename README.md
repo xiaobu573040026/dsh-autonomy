@@ -31,7 +31,7 @@
 | 事后 | `tools/result`（事件） | 异常结果 → 强制生成待证伪假设；登记不可压条目。自己拦下的调用、探测未命中、读取类工具的报错**不算失败** |
 | 主动 | `agent/pre-step`（waterfall） | 每步前把未完成目标 / 本会话未决假设 / 不可压约束 / L2 欠账 / 降级警告 / 进度节拍插进上下文 |
 
-外加 10 个工具（见下）、一个常驻系统提示段（`dsh-autonomy:rules`，order 10260）、一个可选只读 HTTP 路由 `/dsh-autonomy/api/state`。
+外加 11 个工具（见下）、一个常驻系统提示段（`dsh-autonomy:rules`，order 10260）、一个可选只读 HTTP 路由 `/dsh-autonomy/api/state`。
 
 **安全不变量**：两个 waterfall 都是先 `await next()` 再加工，`next()` 只调一次，任何内部异常都原样返回上游决定，绝不返回 `undefined`（否则宿主每个 turn 都会抛错）。这条不可配置。
 
@@ -206,51 +206,66 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 视觉迭代用 Edge headless 截图（`--headless=new --screenshot` + `python -m http.server`），5 轮定稿，深浅两套主题各验一遍，比等宿主重启快得多。
 
+### 界面第三版（2026-12-01）：旧数据不许装作新数据
+
+前两版解决「看不见」和「没说完整」，这一版解决「说的时间是假的」。
+
+- **读取时刻 ≠ 数据时刻**。以前服务端快照里只有一个 `at`，那是**读这份文件的时刻**，不是**底层记录最后一次变化的时刻**。插件三小时没人用时，`at` 每次读都是现在 —— 页脚于是显示一个崭新的时间戳，而数字其实三小时没动过。现在快照多两个字段：`dataAt`（底层 gates/events 里最新的 ts）和 `dataAgeMs`（数据年龄）。空库时两个都是 `null`，不是 0、也不是现在。
+- **页脚分成两行**：「读取于 09:42:31（本地时间 · 每 5 秒刷新）」和「数据最新于 09:41:58 · 1 分钟前」。以前只有一个「快照」字样，读起来像「数据是此刻的」。
+- **fetch 必须有时间上限**。以前 `fetch` 没有任何超时：宿主一卡住，请求永远 pending，`await` 永不返回，界面就永远停在旧数据上，页脚还写着「每 5 秒刷新」。现在 8 秒超时（AbortController 真掐断请求），超时单独报「读取超时」，不混进普通错误。
+- **读失败要说「上一次成功读取是什么时候」**。以前只说「读取状态失败」，用户不知道是刚坏还是坏了半小时。现在失败时一并报出上次成功读取的时刻。
+- **数据很久没变时主动说明**。数据超过 10 分钟没变化，页面顶部出现一条说明：「这些数字最后一次变化于 … 前 —— 期间没有新的闸门判定或状态变动（不用插件时就是这样，不是坏了）」。不用插件不是故障，但界面不能假装在动。
+- **独立 HTML 控制台不许拿浏览器当前时间冒充数据时间**。`lib/panel.js` 顶部徽章以前写的是 `new Date().toLocaleTimeString()` —— 浏览器此刻，和这份数据毫无关系，却摆在最显眼的位置。现在显示「读取于 / 数据最新于 / 数据年龄」。
+- **命令行与工具也报数据时刻**。`autonomy status` 和 `autonomy_state` 工具现在都有一行「数据时刻」，三个入口对同一个问题给同一个答案。
+
+九条新断言在 `test/freshness.test.mjs`：服务端两个时刻不同、空库为 null、events 的时刻更新时要取 events、客户端必须有超时且 fetch 真带 signal、超时文案单列、必须有「上次成功读取」、页脚必须分清两个时刻且不许再出现「快照」字样、必须有 staleHint、panel.js 不许出现 `toLocaleTimeString('zh-CN')`、CLI 与工具都必须报「数据时刻」。
+
 ## 验证
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部十六步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
-node test/scenarios/run-all.mjs     # 八个场景，277 条断言
-node --test test/cli.test.mjs       # CLI，17 个用例
-node --test test/client.test.mjs    # 客户端面板载荷，22 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
+npm run verify                      # 全部 38 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+node test/scenarios/run-all.mjs     # 八个场景，301 条断言
+node --test test/cli.test.mjs       # CLI，18 个用例
+node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
 node --test test/selfaudit.test.mjs  # 自检十一项口径，22 个用例（可疑干净不算欠账 / 冷锚点只报 warn / 召回噪声看命中·被引用·入边三条 / 纯读不改文件 / 只有 bad 才注入 / 小结必须列出待补项标题）
-node --test test/recalllog.test.mjs  # 召回日志回填，6 个用例（写锚点即回填「用上了」/ 幂等 / 只回填最近 400 条窗口 / 脏 id 不污染 / 文件缺失不抛）
+node --test test/recalllog.test.mjs  # 召回日志回填，7 个用例（写锚点即回填「用上了」/ 幂等 / 只回填最近 400 条窗口 / 脏 id 不污染 / 文件缺失不抛）
 node --test test/report.test.mjs     # 交接报告七节齐全 + 纯读不改文件 + 空库不编造「最久一条」+ 与 pending 同口径，6 个用例
-node --test test/uptime.test.mjs      # 运行跨度：空库=empty / 不足 1 小时=short / 注册缺工具=unverified，5 个用例
+node --test test/uptime.test.mjs      # 运行跨度：空库=empty / 不足 1 小时=short / 注册缺工具=unverified，7 个用例
 node --test test/state-files.test.mjs # 状态文件坏行巡检：半行 JSON / 非 JSON / 整个文件读不出（EISDIR）都算坏，好行仍要读出来；轮转与改写不许把坏行吃掉，9 个用例
 node --test test/time.test.mjs # 时间口径：存储 UTC / 展示本地，源码里再出现「假本地截断」就失败，6 个用例
-node --test test/verify-coverage.test.mjs  # 覆盖守卫：test/ 下每个测试文件都必须在 verify 链里，且链里没有重复步骤，3 个用例
+node --test test/freshness.test.mjs # 数据新鲜度：读取时刻≠数据时刻 / fetch 必须有超时 / 旧数据不许装作新的，9 个用例
+node --test test/verify-coverage.test.mjs  # 覆盖守卫：test/ 下每个测试文件都必须在 verify 链里，且链里没有重复步骤，6 个用例
 node --test test/gate-observational.test.mjs # 只读判定与自适应降噪，9 个用例（ops_grep 放行 / ops_bash 仍拦 / 未知工具默认放 / isExempt 归一化 / 无假设不拦 / 首次重跑仍拦 / 拦过 2 次降 level / 换命令不受影响 / noiseAfter 可调）
 node --test test/contradictions.test.mjs # 同概念不同说法的机械判据，6 个用例（同标题 fact 差异大 / 同标题 fact 一样不报 / 共享 2 词才报 / 已撤不参与 / conflicts 落盘 / 相似度边界）
 node --test test/anchor-time.test.mjs # 锚点侧 bi-temporal 与入边索引，8 个用例（validFrom / 左闭右开 / 时刻回放 / supersede 不删行 / 老记录兜底 / 入边查询 / dependents 不落盘 / 失效不等于消失）
 node --test test/triage.test.mjs   # 假设分诊与放弃复核，17 个用例（同工具之后成功 ≥1 判可关 / 放弃后成功 ≥3 判可疑 / 只认 abandoned / 工具名两种写法必须归一化 / 静默与存活是两个量）
 node --test test/bitemporal.test.mjs # bi-temporal 区间与改判，12 个用例（左闭右开 / 关闭钉住右端 / abandoned 改判留 history）
-node --test test/pack.test.mjs  # 可移植包，10 个用例
-node --test test/pinned.test.mjs  # pre-step 不可压约束的跨会话过滤，6 个用例       # 可移植包，10 个用例（收全 / ID 重分配 / linksDangling / 幂等 / 冲突不覆盖 / 干跑 / schema 拒绝 / 空段占位符）
+node --test test/pack.test.mjs  # 可移植包，10 个用例（收全 / ID 重分配 / linksDangling / 幂等 / 冲突不覆盖 / 干跑 / schema 拒绝 / 空段占位符）
+node --test test/pinned.test.mjs  # pre-step 不可压约束的跨会话过滤，6 个用例
 node --test test/store.test.mjs      # 状态目录解析，6 个用例（对象形式的 stateDir 必须抛错，不许变成 [object Object]）
 node --test test/state-cache.test.mjs # 状态快照缓存，2 个用例（TTL 内复用同一份快照；聚合抛错仍返回对象）
 node test/smoke-installed.mjs       # 用真 profile 的模块解析冒烟，25 条断言 + 1 条 INFO
 node --test test/fuzz-state.test.mjs     # 状态文件损坏 fuzz，28 条
-node --test test/concurrency.test.mjs    # 并发读改写，3 条（真的开子进程）
+node --test test/concurrency.test.mjs    # 并发读改写，4 条（真的开子进程）
 node --test test/judge-matrix.test.mjs   # judge 判定真值表，17 组
-node --test test/tools-robust.test.mjs   # 10 个工具 × 9 类垃圾参数，7 条
+node --test test/tools-robust.test.mjs   # 11 个工具 × 9 类垃圾参数，8 条
 node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序对照），8 条
-node test/panel-behavior.test.mjs        # 面板前端真执行，42 条
-node --test test/panel-theme.test.mjs     # 独立控制台主题契约，3 条（浅色覆盖 / 深色默认 / 状态色走变量）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（118 个导出）
+node test/panel-behavior.test.mjs        # 面板前端真执行，43 条
+node --test test/panel-theme.test.mjs     # 独立控制台主题契约，4 条（浅色覆盖 / 深色默认 / 状态色走变量）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（125 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
 
 `run-all.mjs` 覆盖：
-- **s1（37）**：全 0 输出是否被判成假象、**不可逆命令是否被拦 / 普通写文件是否必须放行**、同工具换样本是否仍放行、证据不足是否被拒、pre-step 注入结构是否合法、同 turn 是否重复注入、上游 cancel 是否被覆盖、**「不可压缩约束」是否由磁盘重新注入（不依赖对话历史）**、**失败证据是否被登记成不可重跑**、**宿主 `value` 包装与标量返回值是否仍被正确分类**
+- **s1（38）**：全 0 输出是否被判成假象、**不可逆命令是否被拦 / 普通写文件是否必须放行**、同工具换样本是否仍放行、证据不足是否被拒、pre-step 注入结构是否合法、同 turn 是否重复注入、上游 cancel 是否被覆盖、**「不可压缩约束」是否由磁盘重新注入（不依赖对话历史）**、**失败证据是否被登记成不可重跑**、**宿主 `value` 包装与标量返回值是否仍被正确分类**
 - **s2（35）**：软闸门放行换样本、同指纹聚合、`maxOpen` 达成后仍拦不可逆、锚点 links 校验、`verified` 缺 evidence 被拒、三次全失败判 `suspect-unusable`、**hard 阶段观测型工具仍然放行**、**能力清单发现是否只认可信来源**（`toolbox` 的输出会被解析成 jadx / MCP 工具名，同一段噪声从 `read` 出来不许登记）
-- **s3（38）**：`__rb_erase_augmented` 两笔 store 顺序约束是否被判不可压、失败证据是否不可压、KPI 是否只报保真度不报 token、写锚点后 covered 是否上升、`PINNED.md` 是否落盘、知识库是否拒绝不存在的 anchorId、**`autonomy_context judge` 不传 outcome 时是否自动判结果类别、判级是否真的给出**（`conflictsWithBelief` / `dd of=/dev/mem` → L2，L0 明说「不必留证据」）
+- **s3（43）**：`__rb_erase_augmented` 两笔 store 顺序约束是否被判不可压、失败证据是否不可压、KPI 是否只报保真度不报 token、写锚点后 covered 是否上升、`PINNED.md` 是否落盘、知识库是否拒绝不存在的 anchorId、**`autonomy_context judge` 不传 outcome 时是否自动判结果类别、判级是否真的给出**（`conflictsWithBelief` / `dd of=/dev/mem` → L2，L0 明说「不必留证据」）
 - **s4（51）**：目标栈的写入/校验/流转（title 太短、blocked 缺原因、非法 status、done 后仍可追溯）、**进度节拍是否真的注入**（走满 `reportEvery` 步 → `form=progress`，注入后清零，下一轮重新催）、`maxInjectPerStep` 截断、**`/dsh-autonomy/api/state` 路由是否被注册且返回六段数据**、**`registration` 字段：无失败时 `ok.length === 8`、删掉 `registration.json` 后变 `null`（不知道 ≠ 是零）**、**HTML 控制台路由**（`text/html`、`no-store`、只读、带错误条）、无 `webServer` 时是否静默降级、**系统提示段是否无状态**（写入目标后 section 文本不变）
 - **s5（19）**：否定性断言闸门 —— 「vendor 的 .so 无法复用」这类话能不能白写（不能：要 ≥3 个样本，或改写成「暂未找到方法」）、拒绝文案是否说出「第二十原则」「EDQUOT」「还差几条」、诚实措辞是否**不需要**样本、样本是否真的落盘（`record.samples` / `negativeClaim`）
 - **s6（21）**：L2 证据链 —— 不可逆操作**不拦**（该做），但 `gates.jsonl` 要留下 `kind:"level"` / `level=L2` / `evidenceRef=null` 的欠账；`unresolvedL2` 查得出来、面板与 `pre-step` 摆到眼前（「L2 不是「不许做」」）；带 `sourceCallId` 写锚点即销账、重复销账幂等；普通读操作不留账；`gates.jsonl` 有坏行时统计仍工作
-- **s7（59）**：**插件自己制造的那次事故的回归** —— 自己拦下的调用不产生新假设、`read` 不存在的文件不建假设、读取类不跑词面扫描（同一段文字从 `pwsh` 出来仍要判可疑）、**查询类 shell 命令（`Get-Content`/`Select-String`/`Test-Path`）的输出算数据**（带写入重定向时仍扫词）、**自报告命令（`npm run verify` 退出码 0）不判可疑**（普通 `node x.mjs` 输出同样文字仍判）、超出 `maxOpen` 记 `suppressed` 而不是继续新建、**会话之间互不牵连**、hard 之后观测型工具全放行、8 个工具全注册失败时闸门自动降级为不拦、**有未决假设时 `edit` 放行**（事故里正是它被锁死，连修复都做不了）、**F8e 跨边界命令**（`wsl.exe`/`adb.exe` 输出里的 `errno=13 (Permission denied)` 是被测设备的返回值，不判可疑，但必须在 `gates.jsonl` 留 `kind=exempt` 痕迹；`wsl.exe` 只作为参数出现时仍判）、**F8f 真机工具名**（`ops_inspect_local_file` / `ops_bash` 的查询类调用必须和无前缀名同判 —— 原先按字面量比名字，真机上豁免一条都没生效）
+- **s7（62）**：**插件自己制造的那次事故的回归** —— 自己拦下的调用不产生新假设、`read` 不存在的文件不建假设、读取类不跑词面扫描（同一段文字从 `pwsh` 出来仍要判可疑）、**查询类 shell 命令（`Get-Content`/`Select-String`/`Test-Path`）的输出算数据**（带写入重定向时仍扫词）、**自报告命令（`npm run verify` 退出码 0）不判可疑**（普通 `node x.mjs` 输出同样文字仍判）、超出 `maxOpen` 记 `suppressed` 而不是继续新建、**会话之间互不牵连**、hard 之后观测型工具全放行、8 个工具全注册失败时闸门自动降级为不拦、**有未决假设时 `edit` 放行**（事故里正是它被锁死，连修复都做不了）、**F8e 跨边界命令**（`wsl.exe`/`adb.exe` 输出里的 `errno=13 (Permission denied)` 是被测设备的返回值，不判可疑，但必须在 `gates.jsonl` 留 `kind=exempt` 痕迹；`wsl.exe` 只作为参数出现时仍判）、**F8f 真机工具名**（`ops_inspect_local_file` / `ops_bash` 的查询类调用必须和无前缀名同判 —— 原先按字面量比名字，真机上豁免一条都没生效）
 - **s8（32）**：有界增长与四个配置键 —— `rotateJsonl` 轮转后「归档 + 主文件 = 原始行数」（一条都不许丢）、`compactPending` **open 一条都不动**（只归档已关闭）、`autonomy_scan tool=` 报某个工具的失败原文、`COMPRESSION_POLICY` 单一真源、`stallAfter`/`injectEnabled`/`audit`/`allowFirstAnchorWithoutLinks` 四个配置键真的生效（`stallAfter=2` 时第 3 次只读就报停滞）
 
 `s5` 补的是前四个够不到的一层：s1/s2/s3 都在拦**工具输出**，而事故 1 发生在**模型的结论措辞**里。`judge.js` 看得见 `0000000000000000`，看不见「这条路不成立」—— 所以闸门必须落在 `anchors.writeAnchor()` 的硬校验上：否定性措辞要么带 3 个样本，要么写「暂未找到方法（试过 X、Y）」。两条路都通，只是「不成立」不再免费。
@@ -274,7 +289,7 @@ npm run install -- --check          # profile 登记体检查（不写盘）
 
 查进程启动时间这一步本身踩过两个环境坑：`spawnSync pwsh ENOENT`（`pwsh` 不在 PATH 里）与 `spawnSync powershell ETIMEDOUT`（5.1 冷启动在沙箱里能超过 12 秒）。所以候选表是「`pwsh` → `pwsh.exe` → 绝对路径的 `powershell.exe` → `powershell.exe` → `powershell`」，5.1 给 30 秒超时。全都拿不到时返回 `unclear` —— 探测失败从不被写成「未加载」或「已加载」。
 
-`smoke-installed.mjs` 用 `createRequire(profile/package.json)` → `require.resolve("dsh-autonomy")` 走真实解析，断言 `export const name` / `apply` / `loadConfig` / 10 工具 / section / 三条钩子 / patch 行。它抓到过一个本地测试永远抓不到的缺陷：插件没有导出 `name`。后来又加了七条**形状**断言（`output.schema` + 可调用的 `output.render`、`parameters.type === "object"` 且有 `properties`、工具名符合宿主命名规则、`description` 不空、`execute` 是函数、`render({}, "hello")` 返回 `[{type:"text",text:"hello"}]`、`render({}, null)` 返回空串），因为假 `ctx.register` 什么都不校验 —— **替身太宽容等于没测**。它**不再**断言「profile bundles 里有我」—— 装上了和启用了是两件事，把它写成断言会让「安全禁用」表现为「安装坏了」，所以那一条只以 `[INFO]` 输出。
+`smoke-installed.mjs` 用 `createRequire(profile/package.json)` → `require.resolve("dsh-autonomy")` 走真实解析，断言 `export const name` / `apply` / `loadConfig` / 全部工具都注册成功 / section / 全部钩子 / patch 行。它抓到过一个本地测试永远抓不到的缺陷：插件没有导出 `name`。后来又加了七条**形状**断言（`output.schema` + 可调用的 `output.render`、`parameters.type === "object"` 且有 `properties`、工具名符合宿主命名规则、`description` 不空、`execute` 是函数、`render({}, "hello")` 返回 `[{type:"text",text:"hello"}]`、`render({}, null)` 返回空串），因为假 `ctx.register` 什么都不校验 —— **替身太宽容等于没测**。它**不再**断言「profile bundles 里有我」—— 装上了和启用了是两件事，把它写成断言会让「安全禁用」表现为「安装坏了」，所以那一条只以 `[INFO]` 输出。
 
 ---
 

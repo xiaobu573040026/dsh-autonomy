@@ -199,6 +199,17 @@ function main() {
         return;
       }
       emit(`状态目录  ${stateRoot}\n`);
+      // 数据时刻 vs 读取时刻（第 25 轮审查）：CLI 以前完全不说时间，
+      // 于是「这些数字是什么时候的」只有面板知道 —— 命令行看到的和面板看到的
+      // 少一个维度。读取时刻是「我什么时候读的」，数据时刻是「数字最后变化于何时」，
+      // 后者才是「这些数字有多旧」。
+      if (snapshot.dataAt) {
+        emit(
+          `数据时刻  ${fmtLocalTime(snapshot.dataAt, { seconds: true })}（${fmtSpan(snapshot.dataAgeMs)}前）\n`,
+        );
+      } else {
+        emit(`数据时刻  —（还没有任何记录，谈不上数据时刻）\n`);
+      }
       const size = dirSize(stateRoot);
       emit(`体积      ${(size.bytes / 1024).toFixed(1)} KB（${size.files} 个文件）\n`);
       emit(
