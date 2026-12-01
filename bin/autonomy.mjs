@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../lib/index.js";
 import { resolveStateDir, dirSize, at, LAYOUT, migrateLegacyFiles, readJson, readJsonl } from "../lib/core/store.js";
+import { redact } from "../lib/core/redact.js";
 import { loadAnchors, consistency, factConflicts, linkedFrom, renderAnchorsMarkdown, supersedeAnchor } from "../lib/core/anchors.js";
 import { loadPending, markEvidence, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
 import { abandonedReview, renderReview, triagePending, renderTriage } from "../lib/core/triage.js";
@@ -174,7 +175,7 @@ function flushOut() {
     // 说成「写文件失败」，用户看到的是一次没有线索的工具失败。
     const absolute = path.resolve(outFile);
     fs.mkdirSync(path.dirname(absolute), { recursive: true });
-    fs.writeFileSync(absolute, text, "utf8");
+    fs.writeFileSync(absolute, redact(text), "utf8");
   } catch (error) {
     process.stderr.write(`写文件失败：${outFile} —— ${error?.message ?? error}\n`);
     process.exitCode = 1;
@@ -666,7 +667,7 @@ function main() {
       const out = exportAnchorsMarkdown(stateRoot);
       const absolute = path.resolve(file);
       fs.mkdirSync(path.dirname(absolute), { recursive: true });
-      fs.writeFileSync(absolute, out.text, "utf8");
+      fs.writeFileSync(absolute, redact(out.text), "utf8");
       emit(`已导出 ${out.count} 条锚点（${out.domains} 个域）到 ${absolute}\n`);
       return;
     }

@@ -77,6 +77,14 @@
   kb/ANCHORS.generated.md   锚点人读视图
 ```
 
+### 凭据脱敏（第 33 轮）
+
+账本、归档、CLI 导出的文件里，GitHub token / `Authorization` 头 / URL 里的 `user:pass@` / `?token=`
+一律抹成 `***`，**仓库路径与时刻保留** —— 那是证据（账本要记「发生了什么」，不是「用了哪个秘密」）。
+收口只有一个出口：`lib/core/store.js` 的落盘层；`lib/` 下其余文件不许直接写文件
+（`test/redact.test.mjs` 第 9 条盯着）。另一半是**代码不许被误伤**：`const token = process.env.X`
+这种片段原样保留，抹掉它等于把证据毁成乱码。
+
 ---
 
 ## 配置
@@ -229,7 +237,7 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 43 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 44 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
@@ -259,7 +267,7 @@ node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序�
 node test/panel-behavior.test.mjs        # 面板前端真执行，43 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，4 条（浅色覆盖 / 深色默认 / 状态色走变量）
 node --test test/contract.test.mjs        # 对外承诺守卫，7 条（README/design 不许写死自检项数 / 描述与实现同口径 / 建议文本不许混历史 / manifest 的 inject 覆盖实际用到的服务）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（125 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（128 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```

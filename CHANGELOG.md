@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.45] — 2026-12-01
+
+- 第33轮：账本里不许躺着凭据 —— 新增 lib/core/redact.js，落盘层（writeAtomic/appendJsonl/legacy 迁移）与 CLI 导出统一脱敏（GitHub token / Authorization 头 / user:pass@ / ?token= / key=value），仓库路径与时刻保留为证据；lib/ 下除 store.js 外不许直接写文件（新增第 9 条守卫）；.state 里 16 行历史明文已清理
+
 ## [0.3.44] — 2026-12-01
 
 - 第32轮：派生值能不能被独立重算 —— 标称覆盖里那批历史标记（账本有 coveredBy、无 coveredVia）其实没记凭据，现在单独报出 legacyRejudged 条数与当前尺子命中的词，面板/CLI/工具三处口径一致

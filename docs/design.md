@@ -871,11 +871,11 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**40** 个，用例合计 **414** 条
+- 测试文件：**41** 个，用例合计 **423** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**43** 步
+- `npm run verify` 链：**44** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**125** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**128** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -928,6 +928,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 41. `node --test test/contract.test.mjs`
 42. `node --test test/error-text.test.mjs`
 43. `node --test test/kpi-reconcile.test.mjs`
+44. `node --test test/redact.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1089,6 +1090,58 @@ chaos engineering 的"主动去找故障"而不是等告警）：
 | Aider repo map | PageRank 排序 + token 预算内的骨架 | 本插件压的是"知识条目"不是代码符号，排序用 pin 特征而非 PageRank |
 | LLMLingua | 压缩率-性能曲线、数字/代码是失效点 | 直接支撑"数值/约束一律不压"这条硬边界 |
 | Anthropic agents 指南 | workflow 与 agent 的分界、每步从环境取 ground truth | 本插件明确是 workflow 增强（钩子层），不是 autonomous agent |
+
+---
+
+### 2.18 第 33 轮：账本里不许躺着凭据
+
+前 32 轮查的是「说得对不对」「算得对不对」。这一轮查**不该被记住的东西有没有被记住**。
+
+**现场**：`work/tmp/scan-secrets-33.py` 扫 `.state`（只打印掩码，不打印完整 token），14 处真凭据明文：
+
+| 凭据 | 落在哪 |
+|---|---|
+| GitHub token（`https://x-access-token:<TOKEN>@github.com/...`） | `pending.jsonl` 71/82/84、`gates.jsonl.archive.jsonl` 8444/10685 |
+| 本地控制台访问令牌（`?token=XXX`） | `evidence-ledger.jsonl.archive.jsonl` 727/906/931、`evidence-ledger.jsonl` 877 |
+
+根因很直白：闸门把失败命令**原文**写进 `gates.jsonl` / `pending.jsonl`，证据账本把输出摘要写进
+`evidence-ledger.jsonl`，全程没有脱敏。`.state` 不进发布包（所以没上传 GitHub），但它在本机磁盘上
+一直躺着 —— **一个能被读到的 token 就是仓库的完全控制权**。
+
+**修法**：新建 `lib/core/redact.js`（`redact` / `redactValue` / `hasSecret`），7 类形态：私钥整块、
+`Authorization: Bearer|Basic`、`user:pass@` 型 URL（**保留用户名与仓库路径**）、`github_pat_`、
+`gh[pousr]_`、query 里的 `?token=` / `api_key=`、`key=value`。收口只认一个出口：`store.js` 的
+`writeAtomic` 与 `appendJsonl`（含 legacy 迁移时的追加），`bin/autonomy.mjs` 的两处导出文件一并脱敏。
+
+**判据**：账本要记「发生了什么」，不是「用了哪个秘密」。抹成 `https://x-access-token:***@github.com`
+之后，「哪个仓库、哪一刻、用了 token 注入 URL」全都还在。
+
+**另一半：代码不许被误伤。** `const token = process.env.GITHUB_TOKEN` 这种片段在账本里很常见，
+抹掉它等于把证据变成不可读 —— 宁可漏抹一个秘密，也不能把证据毁成乱码。`redact.js` 的值边界排除
+空格/点/括号/引号/`@`/`/`/`$`/`{}` 且长度 ≥12；`test/redact.test.mjs` 有一条专门钉住 5 个不该被抹的代码样本。
+
+**守卫**（`test/redact.test.mjs`，9 条）：
+
+1. GitHub token 三种形态（URL 注入 / 裸 token / PAT）
+2. 本地 `?token=`
+3. Authorization 头 + 私钥 + key=value
+4. 代码不许被误伤（5 个样本）
+5. 脱敏幂等（抹过再抹一遍不能变样）
+6. `hasSecret` 连着调不漂 —— 用 `search()` 而不是 `test()`，带 `g` 的正则 `test()` 会推进 `lastIndex`
+7. 落盘层真挡住：`appendJsonl` + `writeAtomic` 写出去的文件里没有明文
+8. `redactValue` 递归脱敏、键名不动、数字与布尔不动
+9. **落盘只有一个出口**：`lib/` 下除 `store.js` 外不许直接写文件；CLI 导出必须走 `redact`
+
+第 9 条是这轮最容易被漏掉的一半：收口的意思是「所有落盘都从 `store.js` 出去」—— 只要有人绕过它，
+脱敏就等于没做，账本干净了而导出文件里照样躺着明文。
+
+**清理**：`.state` 里 16 行明文已抹掉（`evidence-ledger.jsonl` 3、`evidence-ledger.jsonl.archive.jsonl` 9、
+`gates.jsonl.archive.jsonl` 2、`pending.jsonl` 2）。**不备份** —— 备份一份含明文的文件等于再留一份
+明文，正是要消除的东西。结构与证据一字未改。
+
+**失效模式**：`redact.js` 的形态清单是有限的；出现新的凭据形态（新的前缀、新的 header 名）不会被
+自动认出。要补的是**形态**，不是「再跑一遍清理」。另外：**明文曾落过盘 ⇒ 那个 token 应当被轮换** ——
+抹文件不等于撤销泄露。
 
 ---
 

@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-01T05:31:57.885Z｜文件 20 个｜导出 125 个
+生成时间：2026-12-01T16:28:47.759Z｜文件 21 个｜导出 128 个
 
 ## 速查表（按文件）
 
@@ -105,6 +105,9 @@
 | `lib/core/pack.js` | `writePackFile` | `pack, file` | { path, file, bytes, counts, null } | 是 |
 | `lib/core/recalllog.js` | `markRecallUsed` | `stateRoot, ids, kind = "anchor-link"` | { marked } | 是 |
 | `lib/core/recalllog.js` | `recallUsage` | `stateRoot` | 变量 used |  |
+| `lib/core/redact.js` | `hasSecret` | `text` | boolean \| 需读源码 |  |
+| `lib/core/redact.js` | `redact` | `text` | 变量 typeof \| 变量 text |  |
+| `lib/core/redact.js` | `redactValue` | `value` | 调用 redact(value)(…) \| 变量 value \| 对象 |  |
 | `lib/core/report.js` | `fmtSpan` | `ms` | string \| 变量 hours |  |
 | `lib/core/report.js` | `renderReport` | `report` | 数组 |  |
 | `lib/core/selfaudit.js` | `abandonedVerdict` | `summary` | string \| 变量 suspicious |  |
