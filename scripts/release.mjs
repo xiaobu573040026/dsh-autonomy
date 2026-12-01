@@ -24,6 +24,7 @@
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { pushRef, realError } from "./push-util.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -77,6 +78,7 @@ function run(cmd, args, opts = {}) {
 }
 
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 
 // ── 凭据（只用于 REST API，push 靠 URL 里注入） ────────────────────────────
 function resolveToken() {
@@ -214,24 +216,8 @@ if (!skipPush) {
   if (!m || !token) throw new Error("缺 token 或仓库地址，无法推送");
   const [, owner, repo] = m;
   const authUrl = `https://${encodeURIComponent(owner)}:${token}@github.com/${owner}/${repo}.git`;
-  const pushBase = [
-    "-c", "http.version=HTTP/1.1",
-    "-c", "http.postBuffer=524288000",
-    "-c", "http.sslBackend=schannel",
-    "push",
-  ];
-  let pushed = false;
-  for (let attempt = 1; attempt <= 5; attempt += 1) {
-    try {
-      run("git", [...pushBase, authUrl, `HEAD:main`, tag], { stdio: ["ignore", "pipe", "pipe"] });
-      pushed = true;
-      break;
-    } catch (e) {
-      console.log(`  push 第 ${attempt} 次失败：${String(e.stderr || e.message).split("\n")[0]}`);
-      if (attempt < 5) sleepSync(attempt * 3000);
-    }
-  }
-  if (!pushed) throw new Error("push 连续 5 次失败，看 A-077（网络抖动，稍后重跑）");
+  const pushed = pushRef(authUrl, ["HEAD:main", tag], { cwd: ROOT });
+  if (!pushed.ok) throw new Error(`push 连续 5 次失败（${pushed.reason}），看 A-077（网络抖动，稍后重跑）`);
   log("已推送 main + tag");
 }
 
@@ -347,11 +333,12 @@ try {
   if (!skipPush) {
     const origin = run("git", ["remote", "get-url", "origin"]).trim();
     const authUrl = origin.replace("https://", `https://${encodeURIComponent("xiaobu573040026")}:${token}@`);
-    run("git", ["-c", "http.version=HTTP/1.1", "push", authUrl, `release/${version}`]);
+    const pushed = pushRef(authUrl, [`release/${version}`], { cwd: ROOT });
+    if (!pushed.ok) throw new Error(`快照分支推送失败：${pushed.reason}`);
   }
   log(`快照分支 release/${version} 已推送`);
 } catch (e) {
-  const reason = String(e.stderr || e.message).split("\n")[0];
+  const reason = realError(e);
   console.log(`  快照分支推送失败：${reason}`);
   deferred.push({ step: `快照分支 release/${version}`, reason });
 }
@@ -380,7 +367,7 @@ if (!skipPush) {
       log(`远端自证：main / ${tag} / release/${version} 三个 ref 都在`);
     }
   } catch (e) {
-    deferred.push({ step: "远端自证", reason: String(e.stderr || e.message).split("\n")[0] });
+    deferred.push({ step: "远端自证", reason: realError(e) });
   }
 } else {
   deferred.push({ step: "远端自证", reason: "本次带 --no-push" });

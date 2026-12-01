@@ -711,9 +711,9 @@ CLI 与 tools.js 都必须含「数据时刻」。
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**35** 个，用例合计 **381** 条
+- 测试文件：**36** 个，用例合计 **390** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**38** 步
+- `npm run verify` 链：**39** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**125** 个（由 `bin/api-report.mjs` 生成）
 
@@ -762,7 +762,8 @@ CLI 与 tools.js 都必须含「数据时刻」。
 35. `node --test test/time.test.mjs`
 36. `node --test test/freshness.test.mjs`
 37. `node --test test/doc-numbers.test.mjs`
-38. `node bin/count-tests.mjs --check`
+38. `node --test test/release-script.test.mjs`
+39. `node bin/count-tests.mjs --check`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |

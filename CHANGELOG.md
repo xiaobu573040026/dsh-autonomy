@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.40] — 2026-12-01
+
+- 第28轮：发布脚本里 push 只保留一处实现（scripts/push-util.mjs：参数齐 + 5 次重试），失败原因统一走 realError（过滤 SSL warning 噪声）；发布脚本与守卫测试搬进源项目并进 files 白名单
+
 ## [0.3.39] — 2026-12-01
 
 - 第27轮：文档里的规模数字改为由脚本计算（bin/count-tests.mjs 唯一口径：node:test 静态数 + 自制 harness 真跑数 + 工具数实读 lib/tools.js），--check 进 verify 链当红灯；修 README 9 处过期数字与 1 处自相矛盾的工具数
