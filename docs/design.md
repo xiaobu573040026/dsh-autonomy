@@ -871,11 +871,11 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**41** 个，用例合计 **423** 条
+- 测试文件：**42** 个，用例合计 **430** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**44** 步
+- `npm run verify` 链：**45** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**128** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**130** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -929,6 +929,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 42. `node --test test/error-text.test.mjs`
 43. `node --test test/kpi-reconcile.test.mjs`
 44. `node --test test/redact.test.mjs`
+45. `node --test test/state-schema.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1142,6 +1143,52 @@ chaos engineering 的"主动去找故障"而不是等告警）：
 **失效模式**：`redact.js` 的形态清单是有限的；出现新的凭据形态（新的前缀、新的 header 名）不会被
 自动认出。要补的是**形态**，不是「再跑一遍清理」。另外：**明文曾落过盘 ⇒ 那个 token 应当被轮换** ——
 抹文件不等于撤销泄露。
+
+---
+
+### 2.19 第 34 轮：写下来的东西，后来的人看得懂吗
+
+**问题**：前 33 轮都在查「系统做得对不对」，这一轮查的是「系统写下来的东西，后来的人看不看得懂」。
+`.state/` 里有 9 个 JSONL、5 个 JSON、锚点分片，**88 个字段名，一个语义说明都没有**。
+
+**审计**（`work/tmp/audit-schema-34b.py` → `work/tmp/schema-34-report-v2.md`）查出五条真缺陷：
+
+1. **`head()` 的截断预算被宿主前缀吃掉。** 宿主把 `[cwd: resolvedFrom="…"; cwdSource="…"] `（**91 字符**）
+   拼在文本最前面，而 `head(text, n)` 直接 `slice(0, n)` —— 被切掉的正是**命令开头**。
+   实测：evidence-ledger **83%** 的 head 带前缀、**77%** 顶到 500 上限；gates 65%/75%；pending 63%/80%。
+   修：`lib/core/redact.js` 加 `stripHostCwdPrefix()`（先剥前缀再截断），`gate.js` 的 `head()` 与
+   `economics.js:51`（evidence-ledger 的 head 写入点，它自己写了一套、没走 gate.js）都改用它。
+2. **`open` 一词五义。** gates 行 `open`（未决假设条数，数字）/ pending 的 `status:"open"`（字符串）/
+   `kb.js` 的未解分区（数组）/ `client.js` 的 UI 展开（布尔）/ 内部变量 `openCount`。
+   修：gates 那一项改名 `openHypotheses`；`openCount` → `openHypotheses`。gates 的 `open` **无任何下游消费者**
+   （`row.open` 在 lib/core 与 bin 零命中），改名的代价只有历史归档里的旧名。
+3. **`reason` 与 `reasons` 并存。** gates 行里 `reason`（字符串：这次为什么拦，3512 行）与
+   `reasons`（数组：判级理由，346 行）并存。修：账本字段改名 `levelReasons`；
+   **函数返回值 `{level, reasons}` 不动**（`gateLevel()` 是 API，`test/judge-matrix.test.mjs` 依赖它）。
+   读侧一律 `row.levelReasons ?? row.reasons ?? []`（新名优先，旧归档兼容）。
+4. **`status` 三套值域共用一个字段名**（假设 / 目标 / 事件）。不合并（三个文件语义本就不同），
+   改成**在字典里各自写死值域**，并写进守卫。
+5. **临时文件残留在永久目录里。** `writeAtomic` 的临时文件命名 `${file}.${pid}.${ts}.tmp`，
+   进程被 SIGKILL / 宿主重启时它会永远留着 —— 实测 `.state/tools.json.1488952.1796035394071.tmp`
+   38490 字节，躺在那里 9 天。修：`writeAtomic` 用 `finally` 清理，并在每次写完后
+   `sweepStaleTemps()` 顺手删掉同名的陈旧 tmp（mtime > 10 分钟）。
+
+**产出**：
+- `docs/state-schema.md` —— 语义字典：每个字段的类型、含义、单位、值域、**写入点（文件:行号）**，
+  外加「多义词表」（这一轮的重点：同名不同义是账本最坑人的地方）。
+- `test/state-schema.test.mjs` 7 条守卫：① 字典小节齐全、无占位词 ② **账本里出现的每个字段名都必须登记**
+  ③ 源码里不许再写 `openCount` / `reasons:` ④ 多义词表必须覆盖那五个词
+  ⑤ 账本里的时间戳一律 ISO 毫秒 UTC ⑥ 写完不留临时文件、陈旧 tmp 会被清 ⑦ 前缀不挤掉命令开头。
+
+**怎么测的**：verify 链新增这一步；守卫自己跑过 7/7。
+首轮 verify 红了两条（场景 6「判级原因点名不可逆 — []」、场景 7「F8e 豁免必须留痕 — 0 条留痕」）——
+**两处都是场景脚本还在读旧字段名 `reasons`**。改法与 `gate.js` 相同：新名优先、旧名兜底。
+这正是改名必须带消费者一起改的证据：写侧改一处不够，全仓库有 4 个读点。
+
+**失效模式**：字典会过期 —— 新增字段忘了登记，守卫第 2 条会红（这是它存在的意义）；
+但守卫只能看**字段名**，看不了字段**含义**写得对不对，那仍靠人。
+另一处自我纠错：`evidenceAt` 一开始被我归进「无写入点」，复核 `gate.js:587` 才发现它有写入点 ——
+**审计脚本覆盖不全 ⇒ 结论也可能是错的**，所以字典里每个「无写入点」都要回源码核一遍。
 
 ---
 

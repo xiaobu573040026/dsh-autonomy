@@ -1,0 +1,217 @@
+# .state 账本格式语义字典
+
+> 第 34 轮产物。这个文件回答一个具体问题：**半年后另一个人打开 `.state/`，能不能看懂里面写的是什么。**
+>
+> 写它之前先做过一次全面审计（`work/tmp/audit-schema-34b.py` → `work/tmp/schema-34-report-v2.md`）：
+> 9 个顶层 JSONL、54 个字段、26112 处时间戳、零条语义说明。
+> 审计结论里有两条**好消息**和五条**真缺陷**，这一页就是那五条缺陷的修复凭证。
+>
+> 约定：**字段名一律 camelCase；时间一律 ISO 8601 毫秒 + UTC（`Z` 结尾）；计数一律整数，单位写在字典里，不写在字段名里。**
+
+## 0. 一句话规则
+
+| 规则 | 为什么 | 谁在守 |
+|---|---|---|
+| 时间戳只用 ISO 毫秒 UTC | 审计实测 26112 处 100% 合规，零例外；保持它 | `test/state-schema.test.mjs` |
+| 一个字段名只能有一种含义 | 第 34 轮查出 `open` 有 5 种含义、`status` 3 套值域 | 同上 |
+| 改名不改 API | `gateLevel()` 返回值 `{level, reasons}` 是公开 API，测试依赖它 | `test/judge-matrix.test.mjs` |
+| 历史字段如实标注，不假装是现在的 | 账本里有些字段现在没有写入点 | 本文件「历史遗留字段」一节 |
+
+---
+
+## 1. 顶层 JSONL（6 个活动 + 3 个归档）
+
+归档文件 `*.jsonl.archive.jsonl` 是同一 schema 的历史快照，字段含义完全一致，只是更老。
+
+### 1.1 events.jsonl — 事件流（只追加，永不改写）
+
+| 字段 | 类型 | 含义 | 值域 / 单位 | 写入点 |
+|---|---|---|---|---|
+| `ts` | string | 事件发生的时刻 | ISO 毫秒 UTC | `lib/core/anchors.js:407`、`lib/core/driver.js:78,119`、`lib/core/gate.js:191,234,292` |
+| `type` | string | 事件类型 | `anchor/write` \| `objective/set` \| `objective/update` \| `hypothesis/open` \| `hypothesis/close` \| `hypothesis/reopen` | 同上 |
+| `id` | string | 事件关联对象 id（锚点 / 目标 / 假设） | — | 同上 |
+| `title` | string | 目标标题（仅 `objective/set`） | 自由文本 | `lib/core/driver.js:78` |
+| `status` | string | 目标状态（仅 `objective/update`） | `active` \| `done` \| `paused` \| `blocked` \| `dropped` | `lib/core/driver.js:119` |
+| `verdict` | string | 假设结论（仅 `hypothesis/close`） | `refuted` \| `confirmed` \| `abandoned` | `lib/core/gate.js:234` |
+| `links` | string[] | 锚点关联 id（仅 `anchor/write`） | 锚点 id 数组 | `lib/core/anchors.js:407` |
+| `evidence` | string | 证据引用（随锚点记录透传，可空） | 自由文本 | `lib/core/anchors.js:407` |
+
+### 1.2 pending.jsonl — 待证伪假设（题库）
+
+| 字段 | 类型 | 含义 | 值域 / 单位 | 写入点 |
+|---|---|---|---|---|
+| `id` | string | 假设 id | `H-xxx` | `lib/core/gate.js:190` |
+| `hypothesis` | string | 待证伪命题原文 | 自由文本 | `lib/core/gate.js:190` |
+| `status` | string | 假设状态 | `open` \| `refuted` \| `confirmed` \| `abandoned` | `lib/core/gate.js:190`、`:234` |
+| `createdAt` | string | 假设建立时刻 | ISO 毫秒 UTC | `lib/core/gate.js:190` |
+| `lastSeen` | string | 最近一次命中时刻 | ISO 毫秒 UTC | `lib/core/gate.js:190` |
+| `validFrom` | string | 生效时刻（双时态：事实何时成立） | ISO 毫秒 UTC | `lib/core/gate.js:190` |
+| `validUntil` | string | 失效时刻（未结束则为 null） | ISO 毫秒 UTC | `lib/core/gate.js:190` |
+| `resolution` | object \| null | 结案凭据（含 `at`、`verdict`、`evidence`） | — | `lib/core/gate.js:234` |
+| `reopenedAt` | string | 重开时刻 | ISO 毫秒 UTC | `lib/core/gate.js:292` |
+| `occurrences` | number | 同一假设被复现的次数 | 次 | 历史遗留 |
+| `fp` | boolean | 是否误报标记 | — | 历史遗留 |
+| `mustTest` | string[] | 判否之前必须补的样本 | 自由文本数组 | 历史遗留 |
+| `args` | string | 工具调用参数摘要 | 自由文本 | `lib/core/gate.js:175` |
+| `evidence` | string | 证据摘要 | 自由文本 | `lib/core/gate.js:190` |
+| `sessionId` | string | 触发这次失败的会话 id | — | `lib/core/gate.js:190` |
+| `signals` | object | 触发信号（工具名 / 错误类别等） | — | `lib/core/gate.js:190` |
+| `history` | array | 变更历史 | — | 历史遗留（只在归档里出现） |
+
+### 1.3 gates.jsonl — 闸门判定流水
+
+| 字段 | 类型 | 含义 | 值域 / 单位 | 写入点 |
+|---|---|---|---|---|
+| `ts` | string | 判定时刻 | ISO 毫秒 UTC | `lib/core/gate.js:136`、`:527` |
+| `kind` | string | 判定类型 | `allow` \| `level` \| `suppressed` \| `cancel` \| `exempt` \| `probe-miss` \| `external-abort` | `lib/core/gate.js:137,527` |
+| `tool` | string | 被判定的工具名 | — | `lib/core/gate.js:138`、`lib/index.js` |
+| `reason` | string | 这次为什么被拦（或被放行） | 自由文本 | `lib/index.js` |
+| `levelReasons` | string[] | 判级理由列表（**第 34 轮由 `reasons` 改名**） | — | `lib/index.js:671`、`:691` |
+| `level` | string | 判定等级 | `L0` \| `L1` \| `L2` | `lib/core/judge.js:544-551`、`lib/core/gate.js:418`、`lib/index.js:690` |
+| `evidenceAt` | string | L2 证据补记时刻 | ISO 毫秒 UTC | `lib/core/gate.js:587` |
+| `openHypotheses` | number | 判定当时未决假设条数（**第 34 轮由 `open` 改名**） | 条 | `lib/index.js:525` |
+| `maxOpen` | number | 未决假设条数上限 | 条 | 配置项 |
+| `step` | number | 驱动步数 | 步 | `lib/index.js:529` |
+| `degraded` | boolean | 是否降级运行 | — | `lib/index.js:530` |
+| `command` | string | 触发命令摘要 | 自由文本 | `lib/index.js` |
+| `callId` | string | 工具调用 id | — | `lib/index.js` |
+| `evidenceRef` | string | 证据引用 | — | `lib/index.js` |
+| `outcome` | string | 调用结果分类 | `ok` \| `error` \| `suspicious-clean` \| `truncated` \| `empty` | `lib/index.js` |
+
+### 1.4 evidence-ledger.jsonl — 覆盖凭据账本
+
+| 字段 | 类型 | 含义 | 值域 / 单位 | 写入点 |
+|---|---|---|---|---|
+| `ts` | string | 证据记录时刻 | ISO 毫秒 UTC | `lib/core/economics.js` |
+| `head` | string | 被引用文本的前 500 字符（**第 34 轮起先剥宿主 cwd 前缀**） | — | `lib/core/economics.js:51` |
+| `tool` | string | 工具名 | — | `lib/core/economics.js` |
+| `callId` | string | 工具调用 id | — | `lib/core/economics.js` |
+| `outcome` | string | 结果分类 | 同 gates | `lib/core/economics.js` |
+| `reason` | string | 记录理由 | 自由文本 | `lib/core/economics.js` |
+| `coveredAt` | string | 结论被覆盖的时刻 | ISO 毫秒 UTC | `lib/core/economics.js` |
+| `coveredBy` | string | 覆盖它的锚点 id | — | `lib/core/economics.js` |
+| `coveredPins` | string[] | 命中的钉住条目 | — | `lib/core/economics.js` |
+| `coveredVia` | string[] | 覆盖路径 | — | `lib/core/economics.js` |
+| `pins` | string[] | 关联的钉住锚点 | — | `lib/core/economics.js` |
+
+### 1.5 objectives.jsonl — 目标栈
+
+| 字段 | 类型 | 含义 | 值域 / 单位 | 写入点 |
+|---|---|---|---|---|
+| `id` | string | 目标 id | `O-xxx` | `lib/core/driver.js` |
+| `title` | string | 目标标题 | 自由文本 | `lib/tools.js:624` |
+| `status` | string | 目标状态 | `active` \| `done` \| `paused` \| `blocked` \| `dropped` | `lib/tools.js:624` |
+| `nextStep` | string | 下一步（要具体到能直接执行） | 自由文本 | `lib/core/driver.js:67-73` |
+| `acceptance` | string | 验收标准 | 自由文本 | `lib/core/driver.js:67-73` |
+| `progress` | object[] | 进展备注流水，形如 `{ts, note}` | — | `lib/core/driver.js:67-73` |
+| `blockedReason` | string \| null | 阻塞原因（具体到别人能复核） | 自由文本 | `lib/core/driver.js:67-73` |
+| `sessions` | string[] | 关联会话 id | — | `lib/core/driver.js:67-73` |
+| `updatedAt` | string | 更新时刻 | ISO 毫秒 UTC | `lib/core/driver.js:67-73` |
+| `createdAt` | string | 建立时刻 | ISO 毫秒 UTC | `lib/core/driver.js:67-73` |
+
+### 1.6 recall-hits.jsonl — 召回命中流水
+
+| 字段 | 类型 | 含义 | 值域 / 单位 | 写入点 |
+|---|---|---|---|---|
+| `ts` | string | 召回时刻 | ISO 毫秒 UTC | `lib/tools.js:458` |
+| `ids` | string[] | 召回命中的锚点 id | — | `lib/tools.js:459` |
+| `query` | string | 召回触发词（截断 120 字符） | 自由文本 | `lib/tools.js:460` |
+| `usedAt` | string | 这次召回被真正用掉的时刻 | ISO 毫秒 UTC | `lib/core/recalllog.js:53` |
+| `usedBy` | string | 召回的用途类别 | 自由文本 | `lib/core/recalllog.js:53` |
+| `usedIds` | string[] | 实际被采用的锚点 id | — | `lib/core/recalllog.js:53` |
+
+---
+
+## 2. 顶层 JSON（整文件快照，不是流水）
+
+| 文件 | 键 | 含义 | 单位 |
+|---|---|---|---|
+| `index.json` | `version` / `builtAt` / `count` / `byTerm` / `neighbors` | 倒排索引：触发词 → 锚点 id | `count` = 条 |
+| `kpi.json` | `computedAt` / `unpinnableTotal` / `covered` / `fidelity` / `uncovered` / `byTool` | 上下文经济学 KPI 快照 | `fidelity` = 0–1 小数 |
+| `steps.json` | `count` / `sinceReport` / `lastTool` / `lastTs` / `readonlyStreak` | 驱动步数快照 | 步 |
+| `tools.json` | `version` / `builtAt` / `probe` / `entries` / `knownNames` | 工具自发现结果 | 条 |
+| `registration.json` | `at` / `total` / `ok` / `failed` | 宿主注册的工具清单 | `total` = 个 |
+
+> `registration.json` 是宿主**拒收工具**的唯一现场：`total` 是宿主尝试注册的总数，`failed` 是被拒的明细。
+
+---
+
+## 3. anchors/ — 锚点分片
+
+一个锚点一行 JSON，按域分片（`android-kernel` / `dsh` / `general` / `refs` / `tooling` / `trap` / `web`）。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `id` | string | 锚点 id（`A-xxx`） |
+| `title` | string | 一句话概念标题 |
+| `fact` | string | 可直接使用的事实 |
+| `triggers` | string[] | 触发词（将来靠什么想起它） |
+| `links` | string[] | 关联锚点 id（≥1） |
+| `domain` | string | 所属域 |
+| `kind` | string | `fact` / `trap` / `decision` / `hypothesis` / `evidence` / `capability` |
+| `files` | string[] | 可复现路径或命令 |
+| `falsify` | string | 反证条件（这条错了会看到什么） |
+| `confidence` | string | `verified` / `probable` / `unverified` |
+| `evidence` | string | 可核查证据 |
+| `samples` | string[] | 否定性断言必须附的样本 |
+| `negativeClaim` | boolean | 该锚点是否是一条否定性断言 |
+| `missingSamples` | string[] | 还欠哪些样本 |
+| `conflicts` | string[] | 与之冲突的锚点 id |
+| `pinned` | boolean | 是否「不许压缩」 |
+| `source` | string | 来源 |
+| `validFrom` / `validUntil` | string | 生效 / 失效时刻（ISO 毫秒 UTC） |
+| `createdAt` / `updatedAt` | string | 建立 / 更新时刻（ISO 毫秒 UTC） |
+| `history` | array | 变更历史（**可选**，只有部分分片的历史行带它） |
+
+---
+
+## 4. kb/ — 知识库（Markdown，人读）
+
+| 文件 | 含义 |
+|---|---|
+| `PINNED.md` | 「不许压缩」的约束清单（自动生成） |
+| `<domain>.md` | 每域一册，四段：`index` / `mechanism` / `constraint` / `open` |
+
+> 域集合：`anchors/` 分片比 `kb/` 多 `tooling`、`web` —— 分片按「有锚点就建册」，知识库按「有内容才建册」，两者不必一一对应。
+
+---
+
+## 5. 多义词表（第 34 轮的重点）
+
+同名不同义是账本最容易坑人的地方。**下表以外的字段名不允许一词多义**，新发现必须先改这里。
+
+| 字段名 | 曾出现的多种含义 | 现状 |
+|---|---|---|
+| `open` | ① gates 行的未决假设条数（数字）② pending 的 `status:"open"`（字符串）③ `lib/core/kb.js` 的未解问题分区（数组）④ `lib/client.js` 的 UI 展开（布尔） | gates 的那一项**已改名** `openHypotheses`；其余三项分属不同文件、语义自洽 |
+| `openCount` | ① 内部变量＝未决假设条数 ② gates 的 suppressed 行字段 | ①已改名 `openHypotheses` ②已改名 `openHypotheses` |
+| `reasons` | ① gates 行的判级理由（数组）② `gateLevel()` 返回值的键 | ①账本字段**已改名** `levelReasons` ②**API 不动**（`test/judge-matrix.test.mjs` 依赖） |
+| `status` | ① pending 假设状态 ② objectives 目标状态 ③ events 事件状态 | 三套值域分属三个文件，**各自在 §1 的表里写死**；同一文件内不再混用 |
+| `reason` | ① gates 行的拦截理由（字符串） | 与 `levelReasons`（数组）分工明确：一个说「这次为什么拦」，一个说「为什么判成这个级」 |
+
+---
+
+## 6. 第 34 轮的其它两条修复
+
+1. **宿主 cwd 前缀不再挤掉命令开头。**
+   宿主会把 `[cwd: resolvedFrom="…"; cwdSource="…"] `（**91 字符**）拼在文本最前面，而 `head()` 原来直接 `slice(0, n)` —— 被切掉的正是命令开头。
+   实测：evidence-ledger 83% 的 head 带前缀、77% 顶到 500 上限。
+   现在 `lib/core/redact.js` 的 `stripHostCwdPrefix()` 先剥前缀再截断，`gate.js` 与 `economics.js:51` 都走它。
+
+2. **临时文件不再留在永久目录里。**
+   `writeAtomic` 的临时文件命名 `${file}.${pid}.${ts}.tmp`；进程被 SIGKILL / 宿主重启时它会永远留着（实测残留 `tools.json.1488952.1796035394071.tmp`，38490 字节，9 天前）。
+   现在 `writeAtomic` 用 `finally` 清理，并在每次写完后顺手删掉同名的陈旧 tmp（mtime > 10 分钟）。
+
+---
+
+## 7. 历史遗留字段（当前源码无写入点）
+
+| 字段 | 只出现在 | 状态 |
+|---|---|---|
+| `history` | pending 归档 | 保留：它是历史事实；不写进新代码：没人知道它的准确定义 |
+| `fp` | pending | 同上 |
+| `occurrences` | pending | 同上 |
+| `mustTest` | pending | 同上 |
+
+**保留它们**是因为归档是历史事实；**不把它们写进新代码**是因为没人知道它们的准确定义。
+
+> 第 34 轮的一处自我纠错：`evidenceAt` 一开始被我归到「无写入点」，后来复核 `gate.js:587` 才发现它有写入点（L2 证据补记）。**审计脚本覆盖不全 ⇒ 结论也可能是错的** —— 所以字典里的每个「无写入点」都要重新对源码核一遍。

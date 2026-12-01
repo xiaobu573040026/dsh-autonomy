@@ -85,6 +85,24 @@
 （`test/redact.test.mjs` 第 9 条盯着）。另一半是**代码不许被误伤**：`const token = process.env.X`
 这种片段原样保留，抹掉它等于把证据毁成乱码。
 
+### 账本语义字典（第 34 轮）
+
+`.state/` 里 9 个 JSONL、5 个 JSON、锚点分片，一共 88 个字段名 —— 每个都在
+[`docs/state-schema.md`](docs/state-schema.md) 里有登记：类型、含义、单位、值域、写入点。
+字典不是摆设：`test/state-schema.test.mjs` 每次 verify 都核对「账本里出现的字段名 ⊆ 字典收录」，
+少登记一个就红。
+
+同名字段不许有多义，这是硬规矩：
+
+| 曾经一词多义 | 现在 |
+|---|---|
+| `open`（gates 行=未决假设条数 / pending 状态 / kb 分区 / UI 展开） | gates 那一项改名 `openHypotheses`；其余分属不同文件 |
+| `reasons`（判级理由数组 vs `gateLevel()` 的返回值） | 账本字段改名 `levelReasons`；**函数返回值不动**（那是 API） |
+| `status`（假设 / 目标 / 事件三套值域） | 三套值域各自写死在字典里，同一文件内不混用 |
+
+另外两条：宿主塞在文本开头的 `[cwd: resolvedFrom=…]` 前缀（91 字符）不再挤掉命令开头
+（先剥前缀再截断）；`writeAtomic` 的临时文件写完即清，陈旧的（上次进程被杀留下的）顺手扫掉。
+
 ---
 
 ## 配置
@@ -237,7 +255,7 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 44 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 45 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
@@ -267,7 +285,7 @@ node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序�
 node test/panel-behavior.test.mjs        # 面板前端真执行，43 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，4 条（浅色覆盖 / 深色默认 / 状态色走变量）
 node --test test/contract.test.mjs        # 对外承诺守卫，7 条（README/design 不许写死自检项数 / 描述与实现同口径 / 建议文本不许混历史 / manifest 的 inject 覆盖实际用到的服务）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（128 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（130 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```

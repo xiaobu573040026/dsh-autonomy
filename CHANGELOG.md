@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.46] — 2026-12-01
+
+- 第 34 轮：账本语义字典 docs/state-schema.md + 字段多义词改名（open→openHypotheses、reasons→levelReasons）+ 宿主 cwd 前缀不再挤掉命令开头 + 陈旧临时文件自动清理
+
 ## [0.3.45] — 2026-12-01
 
 - 第33轮：账本里不许躺着凭据 —— 新增 lib/core/redact.js，落盘层（writeAtomic/appendJsonl/legacy 迁移）与 CLI 导出统一脱敏（GitHub token / Authorization 头 / user:pass@ / ?token= / key=value），仓库路径与时刻保留为证据；lib/ 下除 store.js 外不许直接写文件（新增第 9 条守卫）；.state 里 16 行历史明文已清理

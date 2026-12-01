@@ -210,7 +210,8 @@ export async function run() {
     await callTool(ctx4, state4, "pwsh", { command: "node build/adb.js push" }, { content: [{ type: "text", text: DEVICE_OUT }] });
     check("F8e 对照：本地脚本 build/adb.js 不算跨边界（头是 node）", loadPending(dir4).length === 2, `${loadPending(dir4).length} 条`);
     const trace = readJsonl(at(dir4, LAYOUT.gates)).rows.filter(
-      (row) => row.kind === "exempt" && (row.reasons ?? []).some((r) => String(r).startsWith("cross-boundary")),
+      // 第 34 轮：新行叫 levelReasons，旧归档行叫 reasons，两个都认。
+      (row) => row.kind === "exempt" && (row.levelReasons ?? row.reasons ?? []).some((r) => String(r).startsWith("cross-boundary")),
     );
     check("F8e 豁免必须留痕：gates.jsonl 里能查到 kind=exempt 的 cross-boundary 行", trace.length >= 2, `${trace.length} 条留痕`);
     await callTool(ctx4, state4, "pwsh", { command: "node build/check.mjs --tool wsl.exe" }, { content: [{ type: "text", text: DEVICE_OUT }] });

@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-01T16:28:47.759Z｜文件 21 个｜导出 128 个
+生成时间：2026-12-01T17:57:03.776Z｜文件 21 个｜导出 130 个
 
 ## 速查表（按文件）
 
@@ -62,9 +62,9 @@
 | `lib/core/gate.js` | `isExempt` | `toolName` | boolean \| 变量 EXEMPT_READONLY |  |
 | `lib/core/gate.js` | `loadPending` | `stateRoot, { includeClosed = false, sessionId } = {}` | 数组（变量名 rows） \| boolean \| 需读源码 \| 变量 row |  |
 | `lib/core/gate.js` | `markEvidence` | `stateRoot, callId, evidenceRef` | null \| 变量 row \| 变量 hit |  |
-| `lib/core/gate.js` | `recordFailure` | `stateRoot, input` | null \| 数组（变量名 rows） \| { record, existing, created, false, occurrences, suppressed } \| { record, null, created, false, occurrences, suppressed, true, openCount } | 是 |
+| `lib/core/gate.js` | `recordFailure` | `stateRoot, input` | null \| 数组（变量名 rows） \| { record, existing, created, false, occurrences, suppressed } \| { record, null, created, false, occurrences, suppressed, true, openHypotheses } | 是 |
 | `lib/core/gate.js` | `reopenHypothesis` | `stateRoot, id, verdict, resolution` | 数组（变量名 rows） \| 变量 target | 是 |
-| `lib/core/gate.js` | `requiresEvidence` | `row` | boolean \| 需读源码 |  |
+| `lib/core/gate.js` | `requiresEvidence` | `row` | boolean \| 变量 reasons |  |
 | `lib/core/gate.js` | `resolveHypothesis` | `stateRoot, id, verdict, resolution` | 数组（变量名 rows） \| 变量 target | 是 |
 | `lib/core/gate.js` | `sessionIdOf` | `execution` | 需读源码 |  |
 | `lib/core/gate.js` | `unresolvedL2` | `stateRoot, { limit = 5, evidenceRequiredOnly = true } = {}` | 数组（变量名 rows） |  |
@@ -108,6 +108,7 @@
 | `lib/core/redact.js` | `hasSecret` | `text` | boolean \| 需读源码 |  |
 | `lib/core/redact.js` | `redact` | `text` | 变量 typeof \| 变量 text |  |
 | `lib/core/redact.js` | `redactValue` | `value` | 调用 redact(value)(…) \| 变量 value \| 对象 |  |
+| `lib/core/redact.js` | `stripHostCwdPrefix` | `text` | 变量 typeof \| 变量 text |  |
 | `lib/core/report.js` | `fmtSpan` | `ms` | string \| 变量 hours |  |
 | `lib/core/report.js` | `renderReport` | `report` | 数组 |  |
 | `lib/core/selfaudit.js` | `abandonedVerdict` | `summary` | string \| 变量 suspicious |  |
@@ -127,6 +128,7 @@
 | `lib/core/store.js` | `rewriteJsonl` | `file, rows` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `rotateJsonl` | `file, { keep = 4000, archiveFile = null } = {}` | 调用 withLockRetry(path.join(path.dirname(fil(…) | 是 |
 | `lib/core/store.js` | `rowShapeProblems` | `row, keys` | 数组 \| 变量 keys |  |
+| `lib/core/store.js` | `sweepStaleTemps` | `file` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `withLock` | `stateRoot, fn` | 调用 withLockPath(path.join(stateRoot, ".lock(…) |  |
 | `lib/core/store.js` | `withLockPath` | `lock, fn` | { ran, false, reason } \| { ran, true, value } | 是 |
 | `lib/core/store.js` | `withLockRetry` | `lock, fn, { tries = 10, waitMs = 50 } = {}` | 数组（变量名 result） |  |

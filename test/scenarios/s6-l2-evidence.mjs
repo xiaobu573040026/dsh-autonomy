@@ -45,7 +45,12 @@ export async function run() {
   const level = gates.find((row) => row.kind === "level" && row.callId === callId);
   check("这次调用留了判级记录", Boolean(level));
   check("判级为 L2", level?.level === "L2", String(level?.level));
-  check("判级原因点名不可逆", (level?.reasons ?? []).includes("irreversible"), JSON.stringify(level?.reasons ?? []));
+  // 第 34 轮：账本字段叫 levelReasons；旧归档行仍叫 reasons，两个都认。
+  check(
+    "判级原因点名不可逆",
+    (level?.levelReasons ?? level?.reasons ?? []).includes("irreversible"),
+    JSON.stringify(level?.levelReasons ?? level?.reasons ?? []),
+  );
   check("证据栏初始为空（欠账状态）", level?.evidenceRef === null, String(level?.evidenceRef));
 
   /* ------------------------------------------- 2. 欠账必须能被查出来 */
