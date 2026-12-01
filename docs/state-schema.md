@@ -148,10 +148,66 @@
 | `index.json` | `version` / `builtAt` / `count` / `byTerm` / `neighbors` | 倒排索引：触发词 → 锚点 id | `count` = 条 |
 | `kpi.json` | `computedAt` / `unpinnableTotal` / `covered` / `fidelity` / `uncovered` / `byTool` | 上下文经济学 KPI 快照 | `fidelity` = 0–1 小数 |
 | `steps.json` | `count` / `sinceReport` / `lastTool` / `lastTs` / `readonlyStreak` | 驱动步数快照 | 步 |
-| `tools.json` | `version` / `builtAt` / `probe` / `entries` / `knownNames` | 工具自发现结果 | 条 |
+| `tools.json` | `version` / `builtAt` / `probe` / `entries` / `knownNames` / `ignoredCount` / `ignoredSamples` / `discovered` | 工具自发现结果 | 条 |
 | `registration.json` | `at` / `total` / `ok` / `failed` | 宿主注册的工具清单 | `total` = 个 |
 
 > `registration.json` 是宿主**拒收工具**的唯一现场：`total` 是宿主尝试注册的总数，`failed` 是被拒的明细。
+
+### 2.1 tools.json — 统计，不是账本（第 37 轮重写）
+
+`tools.json` 记的是**观测统计**（这个工具在这里好不好用），不是不可重放的事实账本。
+因此它允许有损，但**不允许无界**。
+
+| 键 | 含义 | 有界性 |
+|---|---|---|
+| `entries` | 每个工具名一条观测统计（12 个固定字段：`calls` / `ok` / `fail` / `outcomes` / `firstSeen` / `lastSeen` / `usage` / `argShapes` / `failureModes` / `successRate` / `verdict` / `name`） | **键数无上限**（见下方「名字白名单」） |
+| `argShapes` | 出现过的参数形态 | 每条最多 **5** 个（`slice(-5)`） |
+| `failureModes` | 失败模式 | 每条最多 **6** 个（`slice(-6)`） |
+| `outcomes` | 各判级计数 | 键数有限（判级是闭集） |
+| `knownNames` | 上一次 diff 时的已知工具名 | 与 `entries` 同阶 |
+| `discovered` | 从真实工具输出里解析到的能力清单 | 每个桶最多 **200** 条（`slice(-200)`） |
+| `ignoredCount` / `ignoredSamples` | **被白名单拦下**的非法工具名次数与清洗后的样本 | 次数无上限（一个数字）；样本最多 **3** 条，每条 **≤80** 字符 |
+
+**名字白名单（`TOOL_NAME_RE = /^[A-Za-z0-9_.\-]{1,64}$/`）**
+宿主传进来的 `execution.name` 是**任意文本**，不是可信的工具名。第 37 轮实测：
+`tools.json` 的 82 个条目里有一个 name 是 **613 字符的 assistant 消息**（还带 acp 标签与换行）——
+宿主把一条聊天记录当成工具调用送进了 `tools/pre-execute`。
+后果有两条：① `entries` 以 name 为键 ⇒ 每来一条这样的消息就多一个键 ⇒ **账本无界增长**；
+② 名字会被渲染进 Markdown 表格 ⇒ 换行与超长会破版。
+所以不合法的名字**不进 `entries`**，只留 `ignoredCount` + 清洗过的样本（样本里非白名单字符换成 `·`、空白折叠、截断 80）。
+读盘时还会做一次同样的清洗（`sanitizeEntries`），把历史脏条目清出去 —— 实测 46761 B → 43656 B。
+
+**写盘节流（内存是真源）**
+第 37 轮 bench（真实函数、真实 46 KB 文件）：修复前 `observeToolCall + observeToolResult` = **16.461 ms / 每次工具调用**
+（同步阻塞宿主主线程），历史 14066 次调用 ≈ **1.31 GB 写放大**（每次全量 parse + stringify + 原子写）。
+
+修法不是「少记点数据」，而是**把真源从磁盘搬到内存**：
+
+| 环节 | 行为 |
+|---|---|
+| 读（`loadCatalog`） | 走内存缓存；面板 5 秒轮询 ⇒ **零写盘**，且总是最新 |
+| 写（`markDirty`） | 只标记 dirty；**每满 20 次**或**距上次落盘超 5 秒**才真写一次盘 |
+| 强制落盘（`flushCatalog`） | 维护点（`runMaintenance`）与所有「读磁盘」的调用点显式 flush |
+
+实测收益：**16.461 ms → 0.897 ms**（18.4 倍），50 次调用写盘 **5** 次，写放大 1.31 GB → 218 KB。
+
+**代价（如实写在这里）**
+1. 进程猝死（SIGKILL / 宿主崩溃）会丢最近 ≤20 次**观测统计** —— 统计不是账本真相，账本在 `gates.jsonl` / `evidence-ledger.jsonl` 里，**没有丢**。
+2. **CLI 是另一个进程**，它读的是磁盘 ⇒ 最多滞后 5 秒。所以任何「读磁盘」的调用点都必须先 `flushCatalog`（测试里已照此改，见 `test/cli.test.mjs` 与 `test/scenarios/s2-one-failure.mjs`）。
+3. 外部改动检测：磁盘比缓存新、或文件被删 ⇒ 以磁盘为准（多进程场景不瞎）。唯一例外是「磁盘本来就没有、缓存本来也空」⇒ 缓存有效（否则新目录的每次读都会丢统计 —— 实测 50 次调用只剩 31 次，这条已被守卫钉住）。
+
+### 2.2 traps.jsonl — 声明了却从不存在的文件（第 37 轮拆除）
+
+`LAYOUT.traps` 指向 `traps.jsonl`，读侧在 `kb.js` 里读它拼「陷阱」分段。
+但全仓 grep 只有 **6 处**命中（1 处定义、1 处读、其余是 `kind` 字符串与文档），**没有任何写入点**，
+`.state/` 里也从来没有这个文件。而 `readJsonl` 遇 ENOENT 返回空数组（不报错）⇒
+**知识库里的「陷阱」分段一直是空的，而且看不出来是空的**。
+
+真相在别处：`kind === "trap"` 的锚点真实落在 `.state/anchors/<domain>.jsonl`（`anchors.js` 的 `anchorFile` / `loadAnchors`）。
+第 37 轮把 `kb.js` 改成直接读锚点分片并筛 `kind === "trap"`，`LAYOUT.traps` 保留为历史声明但不再有读取点。
+
+> 一般性教训：**「读侧遇缺失降级为空」会让「从未实现」看起来像「本来就没有内容」。**
+> 降级是对的（不崩），但必须有一处守卫去证明「这里本该有东西」—— 否则沉默的缺失比崩溃更贵。
 
 ---
 

@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { apply } from "../../lib/index.js";
-import { learnFromResult } from "../../lib/core/catalog.js";
+import { learnFromResult, flushCatalog } from "../../lib/core/catalog.js";
 import { loadPending } from "../../lib/core/gate.js";
 import { callTool, check, checkContains, exec, makeCtx, makeState, suite, tempState } from "./harness.mjs";
 
@@ -196,6 +196,10 @@ export async function run() {
   // 用 useState 这种大写名做对照是空断言 —— 它会被大小写挡住，而不是被白名单挡住。
   const NOISE = "| usestate | 状态钩子 |\n- `usememo`: 缓存钩子";
   await callTool(catalogCtx, catalogState, "read", { file_path: "src/app.js" }, { content: [{ type: "text", text: NOISE }] });
+  // 第 37 轮起，工具统计的写盘是节流的（内存是真源，每 20 次或每 5 秒落盘一次）。
+  // 下面这句是**直接读磁盘**，所以必须先显式 flush，否则读到的是还没落盘的状态
+  // （实测：场景 2 因此报 ENOENT: tools.json 不存在）。
+  flushCatalog(catalogDir, { force: true });
   const toolsJson = JSON.parse(fs.readFileSync(path.join(catalogDir, "tools.json"), "utf8"));
   const discoveredNames = JSON.stringify(toolsJson.discovered ?? {});
   check("普通工具输出不会被误当成能力清单", !discoveredNames.includes("usestate"), discoveredNames.slice(0, 160));

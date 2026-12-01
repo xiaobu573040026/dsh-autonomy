@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-01T20:27:36.251Z｜文件 22 个｜导出 136 个
+生成时间：2026-12-01T21:49:04.253Z｜文件 22 个｜导出 139 个
 
 ## 速查表（按文件）
 
@@ -33,11 +33,14 @@
 | `lib/core/archive.js` | `archiveStats` | `stateRoot, fileName` | { rows, files, bytes, first, last } |  |
 | `lib/core/archive.js` | `readArchive` | `stateRoot, fileName` | { rows, files } |  |
 | `lib/core/archive.js` | `readWithArchive` | `stateRoot, fileName` | 变量 ta \| 变量 all |  |
+| `lib/core/catalog.js` | `catalogWriteStats` | `stateRoot` | { writes, pending } |  |
 | `lib/core/catalog.js` | `diffCapabilities` | `stateRoot` | { fresh, flipped, total } |  |
+| `lib/core/catalog.js` | `flushCatalog` | `stateRoot, { force = true } = {}` | boolean |  |
+| `lib/core/catalog.js` | `isValidToolName` | `name` | 变量 TOOL_NAME_RE |  |
 | `lib/core/catalog.js` | `learnFromResult` | `stateRoot, execution, text, callId` | null \| 数组 |  |
-| `lib/core/catalog.js` | `loadCatalog` | `stateRoot` | 变量 value \| { version, builtAt, null, probe, entries } |  |
-| `lib/core/catalog.js` | `observeToolCall` | `stateRoot, execution` | 变量 catalog \| 调用 saveCatalog(stateRoot, catalog)(…) |  |
-| `lib/core/catalog.js` | `observeToolResult` | `stateRoot, execution, outcome, signals` | 变量 catalog \| 调用 saveCatalog(stateRoot, catalog)(…) |  |
+| `lib/core/catalog.js` | `loadCatalog` | `stateRoot` | 变量 cached \| 变量 catalog |  |
+| `lib/core/catalog.js` | `observeToolCall` | `stateRoot, execution` | 变量 catalog |  |
+| `lib/core/catalog.js` | `observeToolResult` | `stateRoot, execution, outcome, signals` | 变量 catalog |  |
 | `lib/core/catalog.js` | `probeToolRegistry` | `tools` | { ok, false, reason } \| 对象字面量 |  |
 | `lib/core/catalog.js` | `recentFailures` | `stateRoot, name, limit = 5` | 数组（变量名 rows） |  |
 | `lib/core/catalog.js` | `renderCatalog` | `stateRoot, limit = 40` | string \| 数组（变量名 rows） |  |

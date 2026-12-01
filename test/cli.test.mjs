@@ -19,7 +19,7 @@ import { recordFailure } from "../lib/core/gate.js";
 import { anchorFile, writeAnchor } from "../lib/core/anchors.js";
 import { mutateJsonl } from "../lib/core/store.js";
 import { setObjective } from "../lib/core/driver.js";
-import { observeToolCall, observeToolResult } from "../lib/core/catalog.js";
+import { observeToolCall, observeToolResult, flushCatalog } from "../lib/core/catalog.js";
 import { OUTCOME } from "../lib/core/judge.js";
 
 const PKG_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -80,6 +80,9 @@ const objective = setObjective(stateDir, {
 
 observeToolCall(stateDir, { name: "fastboot", arguments: { args: ["flash", "boot"] }, callId: "c1" });
 observeToolResult(stateDir, { name: "fastboot", callId: "c1" }, OUTCOME.ERROR, ["exit-1"]);
+// 第 37 轮起，工具统计的写盘是节流的（内存是真源，每 20 次或每 5 秒落盘一次）。
+// CLI 是**另一个进程**，它读的是磁盘 ⇒ 这里必须显式 flush，否则 CLI 读到的是旧账本。
+flushCatalog(stateDir, { force: true });
 
 test("status：有数据时不打 NaN，且各段都在", () => {
   const out = run(["--state", stateDir, "status"]);

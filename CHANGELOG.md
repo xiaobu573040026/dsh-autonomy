@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.49] — 2026-12-01
+
+- 第37轮：工具观测账本有界化（内存真源+写盘节流，16.461ms→0.897ms）、工具名白名单拦下 613 字符假工具名、kb 陷阱段改读锚点分片（traps.jsonl 幽灵账本拆除）
+
 ## [0.3.48] — 2026-12-01
 
 - 归档可查：新建 lib/core/archive.js 读侧 + 归档文件自己也有上限(ARCHIVE_KEEP=50000，裁剪时记录丢了多少条) + CLI archive 子命令 + 面板页脚说明归档行不在活动窗口的数字里

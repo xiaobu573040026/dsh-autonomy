@@ -72,7 +72,7 @@
   evidence-ledger.jsonl    每条不可压条目的判定结果（ok/error/suspicious-clean，待锚点覆盖）
   objectives.jsonl          目标栈
   steps.json / kpi.json     步数节拍 / KPI 快照
-  tools.json                工具观测与可用性判定
+  tools.json                工具观测与可用性判定（内存是真源，写盘每 20 次或每 5 秒一次）
   kb/PINNED.md              不许压缩清单（导出给压缩器）
   kb/ANCHORS.generated.md   锚点人读视图
 ```
@@ -102,6 +102,22 @@
 
 另外两条：宿主塞在文本开头的 `[cwd: resolvedFrom=…]` 前缀（91 字符）不再挤掉命令开头
 （先剥前缀再截断）；`writeAtomic` 的临时文件写完即清，陈旧的（上次进程被杀留下的）顺手扫掉。
+
+### 工具观测账本（第 37 轮）
+
+`tools.json` 记的是**统计**（这个工具在这里好不好用），不是账本真相。两件事因此要成立：
+
+**① 名字白名单。** 宿主送来的 `execution.name` 是任意文本 —— 实测有一条 **613 字符的 assistant 消息**
+被当成工具调用记进了账本。不合法的名字（形状不匹配 `[A-Za-z0-9_.-]{1,64}`）**不进 `entries`**，
+只记 `ignoredCount` + 清洗过的样本（别的字符换 `·`、截断 80）。否则每来一条消息就多一个键，账本无界。
+
+**② 写盘节流，内存是真源。** 修复前每次工具调用都要把 46 KB 的 `tools.json` 全量读一遍 + 全量写一遍
+（**16.461 ms/次**同步阻塞宿主，历史 14066 次调用 ≈ 1.31 GB 写放大）。现在：
+读走内存缓存（面板 5 秒轮询零写盘、且总是最新），写每 **20 次**或每 **5 秒**落盘一次，
+维护点强制 flush。实测 **16.461 ms → 0.897 ms**，写放大降到 1/20。
+
+代价说清楚：进程猝死会丢最近 ≤20 次**观测统计**（闸门与证据账本**没丢**）；
+**CLI 是另一个进程**，读的是磁盘 ⇒ 最多滞后 5 秒。
 
 ---
 
@@ -258,7 +274,7 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 47 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 48 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
@@ -288,7 +304,7 @@ node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序�
 node test/panel-behavior.test.mjs        # 面板前端真执行，43 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，4 条（浅色覆盖 / 深色默认 / 状态色走变量）
 node --test test/contract.test.mjs        # 对外承诺守卫，7 条（README/design 不许写死自检项数 / 描述与实现同口径 / 建议文本不许混历史 / manifest 的 inject 覆盖实际用到的服务）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（136 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（139 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```

@@ -871,11 +871,11 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**44** 个，用例合计 **441** 条
+- 测试文件：**45** 个，用例合计 **448** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**47** 步
+- `npm run verify` 链：**48** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**136** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**139** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -932,6 +932,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 45. `node --test test/state-schema.test.mjs`
 46. `node --test test/ledger-compat.test.mjs`
 47. `node --test test/archive-reachability.test.mjs`
+48. `node --test test/catalog-hygiene.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1257,6 +1258,66 @@ chaos engineering 的"主动去找故障"而不是等告警）：
   「可查」目前指 `archive` 子命令与面板页脚这一条路。
 - 归档统计进了 `buildState` ⇒ 会进每 5 秒轮询的快照，所以 `archiveStats` 特意不解析 JSON；
   代价是它数不出「有效条数」。
+
+---
+
+### 2.21 第 37 轮：工具目录账本会不会无限长，读侧会不会拿到「假空」
+
+**问题**：前 36 轮查的是「账本对不对」「归档查不查得到」。这一轮查的是**工具目录这一本账**：
+它会不会无限长？每次观测要付出多少同步开销？以及 —— 知识库里的「陷阱」分段为什么**永远是空的**？
+
+**取证**（`work/tmp/audit-37.mjs`，2026-12-02 05:05 实测，只读 `.state`）：
+
+| 观察 | 数值 | 含义 |
+|---|---|---|
+| `tools.json` | 46703 B / 1760 行 | 每次探测全量 `readJson` + 全量 `writeJson`（`catalog.js` 旧实现） |
+| `tools.json` 的 entries | 82 条，其中 **1 条 name 是 613 字符的 assistant 消息** | 宿主把一条聊天记录当成工具调用送进了 `tools/pre-execute` |
+| 历史写放大 | 14066 次调用 × 46 KB × 2 ≈ **1.31 GB** | 每次工具调用都同步全量重写 |
+| 单次同步开销 | **16.461 ms / 每次工具调用** | 阻塞宿主主线程 |
+| `LAYOUT.traps` | 指向 `traps.jsonl`，`.state` 里**不存在** | 全仓 grep 只有 6 处命中，**零写入点** |
+
+**两条真缺陷**：
+
+1. **`LAYOUT.traps` 是幽灵账本。**
+   `store.js` 声明了 `traps: "traps.jsonl"`，`kb.js` 读它拼「陷阱」分段 —— 但**没有任何写入点**，文件也从来不存在。
+   而 `readJsonl` 遇 ENOENT 返回空数组（降级不崩）⇒ **知识库的「陷阱」分段一直是空的，且看不出是空的**。
+   真相在别处：`kind === "trap"` 的锚点真实落在 `.state/anchors/<domain>.jsonl`。
+   一般性教训：**「读侧遇缺失降级为空」会让「从未实现」看起来像「本来就没有内容」** —— 降级是对的，但必须有一处守卫证明「这里本该有东西」。
+
+2. **`tools.json` 的 `entries` 无界，且每次调用都全量重写。**
+   `entries` 以工具名为键，而宿主送来的 `execution.name` 是**任意文本** ⇒ 每来一条 assistant 消息就多一个键。
+   名字还会被渲染进 Markdown 表格 ⇒ 换行与超长会破版。
+
+**改法**：
+
+- `lib/core/catalog.js`：
+  - **名字白名单** `TOOL_NAME_RE = /^[A-Za-z0-9_.\-]{1,64}$/`。不合法的名字**不进 `entries`**，只记 `ignoredCount` + 清洗过的样本（非白名单字符换 `·`、空白折叠、截断 80）。
+  - **读盘时清洗历史脏条目**（`sanitizeEntries`）：实测 46761 B → 43656 B。
+  - **内存是真源**：读走缓存（面板 5 秒轮询零写盘、且总是最新），写走节流（**每 20 次或每 5 秒**落盘一次），维护点 `runMaintenance` 显式 `flushCatalog`。
+  - **外部改动检测**：磁盘比缓存新、或文件被删 ⇒ 以磁盘为准。
+    唯一例外：「磁盘本来就没有 + 缓存本来也空」⇒ 缓存有效 —— 这条是**守卫抓出来的真 bug**：第一版把「文件不存在」一律当缓存过期，
+    于是新目录每次读都丢统计（实测 50 次调用只剩 31 次，断言 `actual: 31, expected: 50`）。
+- `lib/core/kb.js`：陷阱分段改从锚点分片筛 `kind === "trap"`（`loadAnchors` 本来就已 import）。
+- `lib/index.js`：`runMaintenance` 里 `compactPending` 之后 `flushCatalog(stateRoot, { force: true })`。
+
+**守卫**：`test/catalog-hygiene.test.mjs` 7 条 —— ① 名字白名单放行 ② 非法名不进 `entries`、只留计数与清洗过的样本
+③ 合法名照常累计 ④ **写盘节流**（50 次调用的写盘次数有上限，且内存统计不丢）
+⑤ `flush` 之后磁盘上有最新统计 ⑥ **源码不许在 `observe*` 里出现 `saveCatalog`**（防写放大回来）
+⑦ kb 的陷阱分段来自锚点、且源码里不再有 `readJsonl(...LAYOUT.traps)`。
+
+**守卫有效性自检**：本轮守卫**当场抓到一个真 bug**（上面那条缓存作废条件），改前红（`actual: 31, expected: 50` + `TypeError: Cannot read properties of undefined`）、改后 7/7 绿。**能抓到自己作者的 bug 的守卫，才算守卫。**
+
+**怎么测的**：`node --test test/catalog-hygiene.test.mjs` 7/7 通过；
+bench（`work/tmp/bench-37b.mjs`，真实函数 + 真实 46 KB 文件 + 临时 state 副本）：
+**16.461 ms → 0.897 ms**（18.4 倍），50 次调用写盘 **5** 次，写放大 1.31 GB → 218 KB。
+
+**失效模式与代价**：
+
+- 进程猝死（SIGKILL / 宿主崩溃）会丢最近 ≤20 次**观测统计**。统计不是账本真相（闸门与证据在 `gates.jsonl` / `evidence-ledger.jsonl`，**没有丢**）。
+- **CLI 是另一个进程**，读的是磁盘 ⇒ 最多滞后 5 秒。所以任何「读磁盘」的调用点必须先 `flush` —— 本轮因此改了两个测试
+  （`test/cli.test.mjs`、`test/scenarios/s2-one-failure.mjs`，后者原本直接报 `ENOENT: tools.json 不存在`）。
+- `ignoredSamples` 只留最近 3 条 ⇒ 想知道「第 4 次非法名字长什么样」得靠 `ignoredCount` 知道发生过，读不到原文。
+- 名字白名单按**形状**判定，不判定工具是否存在 —— 所以它拦不掉「形状合法但根本不是工具」的调用（那要靠调用统计与判级）。
 
 ---
 
