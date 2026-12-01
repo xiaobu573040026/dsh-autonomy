@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.48] — 2026-12-01
+
+- 归档可查：新建 lib/core/archive.js 读侧 + 归档文件自己也有上限(ARCHIVE_KEEP=50000，裁剪时记录丢了多少条) + CLI archive 子命令 + 面板页脚说明归档行不在活动窗口的数字里
+
 ## [0.3.47] — 2026-12-01
 
 - 第 35 轮：账本字段改名的向前兼容 —— 修 L2 待补证据列表漏读 levelReasons 导致原因静默变空；新增 test/ledger-compat.test.mjs（5 条，含守卫有效性自检）

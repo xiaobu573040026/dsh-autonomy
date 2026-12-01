@@ -154,6 +154,9 @@ node bin/autonomy.mjs report [--out f.md]     # 交接报告七节，纯读现�
 node bin/autonomy.mjs pack export f.json      # 可移植包：只收结论（锚点/知识库/教训），不收流水账
 node bin/autonomy.mjs pack import f.json      # 导入（默认干跑；--apply 才写，本地优先、只追加不覆盖）
 node bin/autonomy.mjs uptime                  # 运行跨度：事件跨度 / 注册快照 / 工具齐全度四档判定
+node bin/autonomy.mjs archive [gates|evidenceLedger|pending|all] [all]
+                                           # 查归档里的历史行（第 36 轮：归档原本只写不读，「仍然可查」是假承诺）
+                                           # 面板/CLI 的数字只算活动窗口，归档里的行在这里才查得到
 
 > **发布包为什么带 `test/`**：Release 里的 zip 含 40 个测试文件（占条目一半），不是漏了排除 ——
 > 包内要能跑 `npm run verify`。只带 `lib/` 的包用户拿到手只能读、无法自证，出了问题只能回来信我。
@@ -255,7 +258,7 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 46 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 47 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
@@ -285,7 +288,7 @@ node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序�
 node test/panel-behavior.test.mjs        # 面板前端真执行，43 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，4 条（浅色覆盖 / 深色默认 / 状态色走变量）
 node --test test/contract.test.mjs        # 对外承诺守卫，7 条（README/design 不许写死自检项数 / 描述与实现同口径 / 建议文本不许混历史 / manifest 的 inject 覆盖实际用到的服务）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（130 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（136 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```

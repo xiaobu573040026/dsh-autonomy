@@ -871,11 +871,11 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**43** 个，用例合计 **435** 条
+- 测试文件：**44** 个，用例合计 **441** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**46** 步
+- `npm run verify` 链：**47** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**130** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**136** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -931,6 +931,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 44. `node --test test/redact.test.mjs`
 45. `node --test test/state-schema.test.mjs`
 46. `node --test test/ledger-compat.test.mjs`
+47. `node --test test/archive-reachability.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1190,6 +1191,72 @@ chaos engineering 的"主动去找故障"而不是等告警）：
 但守卫只能看**字段名**，看不了字段**含义**写得对不对，那仍靠人。
 另一处自我纠错：`evidenceAt` 一开始被我归进「无写入点」，复核 `gate.js:587` 才发现它有写入点 ——
 **审计脚本覆盖不全 ⇒ 结论也可能是错的**，所以字典里每个「无写入点」都要回源码核一遍。
+
+---
+
+### 2.20 第 36 轮：账本会不会无限长，归档之后数据还在不在
+
+**问题**：前 35 轮查的是「系统做得对不对」，这一轮查的是「**账本会不会无限长，轮转出去的数据还在不在**」。
+
+**取证**（`work/tmp/audit-growth-36.mjs`，2026-12-02 03:49 实测）：
+
+| 账本 | 活动窗口 | 归档 | 合计 |
+|---|---|---|---|
+| `gates.jsonl` | 4042 行 / 772 KB | **12496 行 / 2.26 MB** | 16538 行 |
+| `evidence-ledger.jsonl` | 4018 行 / 2.55 MB | 2449 行 / 1.67 MB | 6467 行 |
+| `pending.jsonl` | 212 行 / 530 KB | 265 行 / 682 KB | 477 行 |
+| `events.jsonl` | 1323 行 / 322 KB | — | 1323 行 |
+| `tools.json` | 1734 行 / 46 KB | — | **无上限**（`catalog.js:39-46` 每次探测全量重写） |
+
+**四条真缺陷**：
+
+1. **「归档不是删除：仍然可查、可追溯」是假承诺。** `store.js`（`rotateJsonl`）、`gate.js`（`compactPending`）、
+   `index.js`（`runMaintenance`）三处注释都这么写，而全仓 grep 之后发现：**`lib/` 与 `bin/` 零处读归档文件**
+   （只有测试读）。`bin/autonomy.mjs` 的 `export` 导出的是**锚点 Markdown**（`exportAnchorsMarkdown`），不是账本归档。
+   后果不是「多占点磁盘」，而是**统计口径与真实历史不符**：面板与 CLI 报的闸门条数、证据条数都只算活动窗口，
+   归档里那 12496 条闸门记录在账面上等于不存在。
+2. **归档文件自己无上限。** `rotateJsonl` 每次往同一个 archive 追加，archive 永不轮转 ⇒
+   「有界增长」只对活动文件成立（实测 gates 归档已 2.26 MB 且只增不减）。
+3. **归档命名两套规则。** `<file>.jsonl.archive.jsonl`（`rotateJsonl`）vs `pending.archive.jsonl`
+   （`compactPending` 硬编码名），而 `docs/state-schema.md` 只写了前一套 ⇒ 读侧必须兼容两种，否则旧文件成孤儿。
+4. **`tools.json` 无上限**，且 `LAYOUT.traps`（`kb.js:220` 读）指向的 `traps.jsonl` 在 `.state` 里根本不存在。
+
+**改法**：
+
+- 新模块 `lib/core/archive.js`（读侧）：`archivePathsFor`（两种命名都认）、`readArchive`（读归档行）、
+  `archiveStats`（条数 / 字节 / 首尾 ts，**不做 JSON 解析** —— 归档上万行而面板每 5 秒轮询一次，
+  逐行 `JSON.parse` 会让每次轮询多花上百毫秒；文本级统计只要「多少行、首尾什么时刻」就够了）、
+  `readWithArchive`（活动 + 归档按 ts 合并，**热路径别用**）。
+- `lib/core/store.js`：`ARCHIVE_KEEP = 50000` + `trimArchive`（带锁）/ `trimArchiveUnlocked`（锁内版）。
+  **为什么要 unlocked 版**：`compactPending` 在锁内把行搬进 `pending.archive.jsonl`，
+  那个文件与 `pending.jsonl` 同目录 ⇒ 同一个锁文件，再取一次锁就是**自锁死**。
+- `lib/core/gate.js`：`compactPending` 追加归档后立刻裁剪，返回值带 `archiveTrimmed`（丢了多少条）。
+- `lib/core/state.js`：`buildState` 增 `archives` 字段（gates / evidenceLedger / pending 三个账本的归档统计）。
+- `lib/client.js`：面板页脚多一行「归档 N 条（活动窗口之外，不计入上面的数字）· 查：
+  `node bin/autonomy.mjs archive all`」—— 之前面板的数字只算活动窗口，却从没说这件事。
+- `bin/autonomy.mjs`：新增 `archive [账本|all] [all]` 子命令（第二个 `all` 表示要全部行）。
+
+**守卫**：`test/archive-reachability.test.mjs` 6 条 —— ① 两种历史命名都认 ② 统计准且不解析 JSON（坏行也不崩）
+③ 超上限被裁剪且**记录丢了多少** ④ **lib/ 与 bin/ 两侧都真的读归档**（防回到只写不读）
+⑤ CLI `archive` 子命令跑得出来 ⑥ 面板必须说清归档不在活动窗口的数字里并给出查询入口。
+
+**守卫有效性自检**：把 `lib/client.js` 里的 `node bin/autonomy.mjs archive all` 改成 `archiveXX`
+⇒ 守卫转红（EXIT=1，3 处 not ok）；改回 ⇒ 全绿（EXIT=0）。**没验证过的守卫不算守卫。**
+
+**怎么测的**：`node --test test/archive-reachability.test.mjs` 6/6 通过；
+真机上 `node bin/autonomy.mjs archive all` 报出 gates 归档 12700 条 / 2.2 MB、时间范围
+2026-11-28T12:13 → 2026-12-01T02:47，evidenceLedger 归档 2527 条 / 1.7 MB。
+
+**失效模式**：
+
+- `archiveStats` 是文本级统计 ⇒ **坏行也算一行**。它报的是「磁盘上有多少行」，不是「有多少条有效记录」；
+  要有效条数得用 `readArchive`（会解析 JSON，成本高）。
+- `trimArchive` 会**真的丢数据**：超过 50000 行的最老归档行被裁掉。当前上限远大于实测值（12700 行），
+  但「有界」与「不丢」本质冲突 —— 这里选了有界，并且把丢了多少条记下来。
+- **归档可查 ≠ 归档进了检索路径**：`recall` 仍只查锚点，不查账本归档；
+  「可查」目前指 `archive` 子命令与面板页脚这一条路。
+- 归档统计进了 `buildState` ⇒ 会进每 5 秒轮询的快照，所以 `archiveStats` 特意不解析 JSON；
+  代价是它数不出「有效条数」。
 
 ---
 

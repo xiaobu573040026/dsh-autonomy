@@ -21,7 +21,26 @@
 
 ## 1. 顶层 JSONL（6 个活动 + 3 个归档）
 
-归档文件 `*.jsonl.archive.jsonl` 是同一 schema 的历史快照，字段含义完全一致，只是更老。
+活动文件是「当前窗口」，归档文件是「更老的历史」—— schema 完全一致，只是更老。
+
+**第 36 轮实测的坑**：归档有两种历史命名，读侧必须都认，否则旧文件会变成没人管的孤儿：
+
+| 命名规则 | 谁写的 | 涉及账本 |
+|---|---|---|
+| `<file>.jsonl.archive.jsonl` | `lib/core/store.js` 的 `rotateJsonl` | gates / evidence-ledger / events |
+| `<file>.archive.jsonl` | `lib/core/gate.js` 的 `compactPending`（旧规则，硬编码名） | pending |
+
+读侧统一入口在 `lib/core/archive.js`：`archivePathsFor`（两种命名都认）、`readArchive`（读归档行）、`archiveStats`（条数 / 字节 / 首尾 ts，**不做 JSON 解析** —— 面板每 5 秒轮询一次，归档上万行时逐行 parse 会多花上百毫秒）。
+
+### 1.0 归档的规则（第 36 轮）
+
+| 规则 | 为什么 | 谁在守 |
+|---|---|---|
+| 归档本身也有上限（`ARCHIVE_KEEP = 50000` 行） | 活动文件有上限、归档没有 ⇒「有界增长」只对一半成立（实测 gates 归档曾达 12496 行 / 2.26 MB 且只增不减） | `test/archive-reachability.test.mjs` ③ |
+| 裁剪时必须记录丢了多少条 | 静默丢弃等于账本骗人 | 同上 |
+| 归档必须能被读到 | 「归档不是删除：仍然可查」曾经是假承诺：三处注释这么写，而 lib/ 与 bin/ 零处读归档 | 同上 ①④⑤ |
+| 统计口径要分清活动窗口与归档 | 面板报的闸门条数只算活动窗口，不说出来就是误导 | 面板页脚 + `lib/core/state.js` 的 `archives` 字段 |
+| 查归档的入口 | `node bin/autonomy.mjs archive [gates\|evidenceLedger\|pending\|all] [all]`（第二个 `all` 表示要全部行） | 同上 ⑤ |
 
 ### 1.1 events.jsonl — 事件流（只追加，永不改写）
 

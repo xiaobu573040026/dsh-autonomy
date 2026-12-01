@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../lib/index.js";
 import { resolveStateDir, dirSize, at, LAYOUT, migrateLegacyFiles, readJson, readJsonl } from "../lib/core/store.js";
+import { archiveStats, readArchive } from "../lib/core/archive.js";
 import { redact } from "../lib/core/redact.js";
 import { loadAnchors, consistency, factConflicts, linkedFrom, renderAnchorsMarkdown, supersedeAnchor } from "../lib/core/anchors.js";
 import { loadPending, markEvidence, reopenHypothesis, resolveHypothesis, validityOf, validitySpan } from "../lib/core/gate.js";
@@ -68,6 +69,9 @@ const USAGE = `dsh-autonomy 命令行
   import <file.md>    把 Markdown 锚点库（如 work/refs/ANCHORS.md）导入锚点网络
                       幂等：已存在的 id 跳过；links 指向不存在的条目会被记进报告
   export <file.md>    把锚点网络导出成同一种 Markdown（可再 import 回来）
+  archive [账本|all] [all]
+                      查归档里的历史行（第 36 轮：归档原本只写不读，「仍然可查」是假承诺）
+                      账本名：gates / evidenceLedger / pending；第二个 all 表示全部行都要
   resolve <id> <verdict> <证据...>
   mark-evidence <callId> <锚点id|假设id>   给某次 L2 调用补凭据（自检报「缺证据」时用这个）
                       关闭一条假设；verdict 只能是 refuted / confirmed / abandoned
@@ -669,6 +673,54 @@ function main() {
       fs.mkdirSync(path.dirname(absolute), { recursive: true });
       fs.writeFileSync(absolute, redact(out.text), "utf8");
       emit(`已导出 ${out.count} 条锚点（${out.domains} 个域）到 ${absolute}\n`);
+      return;
+    }
+
+    case "archive": {
+      // 第 36 轮：归档原来只写不读 —— 注释里三处写着「归档不是删除：仍然可查、可追溯」，
+      // 而 lib/ 与 bin/ 零处读归档文件。这个子命令就是那句承诺的兑现：
+      // 归档行在这里能查、能导出（--out 由 emit 统一接管）。
+      const which = String(options.positional[1] ?? "all");
+      const known = ["gates", "evidenceLedger", "pending"];
+      const keys = which === "all" ? known : [which];
+      for (const key of keys) {
+        if (!known.includes(key)) {
+          emit(`未知账本 ${key}（可用：${known.join(" / ")} / all）\n`);
+          process.exitCode = 1;
+          return;
+        }
+      }
+      const wantAll = String(options.positional[2] ?? "") === "all";
+      const payload = {};
+      for (const key of keys) {
+        const stats = archiveStats(stateRoot, LAYOUT[key]);
+        const { rows, files } = readArchive(stateRoot, LAYOUT[key]);
+        const shown = wantAll ? rows : rows.slice(-20);
+        payload[key] = {
+          ...stats,
+          totalRows: rows.length,
+          truncated: !wantAll && rows.length > shown.length,
+          files,
+          rows: shown,
+        };
+      }
+      if (options.json) {
+        emit(`${JSON.stringify(payload, null, 2)}\n`);
+        return;
+      }
+      for (const key of keys) {
+        const p = payload[key];
+        emit(`\n== ${key} 归档 ==\n`);
+        emit(
+          `条数 ${p.totalRows}${p.truncated ? "（只显示最后 20 条；要全部请加第二个 all 或用 --json）" : ""}` +
+            `｜文件 ${p.files.map((f) => f.file).join(", ") || "无"}｜${(p.bytes / 1024).toFixed(1)} KB` +
+            `｜时间范围 ${p.first ?? "—"} → ${p.last ?? "—"}\n`,
+        );
+        for (const row of p.rows) {
+          const reason = row.reason ?? (row.levelReasons ?? row.reasons ?? []).join(",");
+          emit(`  ${row.ts ?? "?"} ${row.kind ?? row.level ?? "?"} ${row.outcome ?? ""} ${row.tool ?? ""} ${reason ?? ""}\n`.trimEnd() + "\n");
+        }
+      }
       return;
     }
 
