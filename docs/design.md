@@ -871,9 +871,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**50** 个，用例合计 **481** 条
+- 测试文件：**51** 个，用例合计 **483** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**53** 步
+- `npm run verify` 链：**54** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**144** 个（由 `bin/api-report.mjs` 生成）
 
@@ -938,6 +938,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 51. `node --test test/write-concurrency.test.mjs`
 52. `node --test test/error-freshness.test.mjs`
 53. `node --test test/runtime-readonly.test.mjs`
+54. `node --test test/release-atomicity.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1400,6 +1401,17 @@ bench（`work/tmp/bench-37b.mjs`，真实函数 + 真实 46 KB 文件 + 临时 s
 失效模式：`persist:false` 只管状态快照；显式 `pinned` / pre-step 仍会写 `PINNED.md`，这是压缩器缓存的合法刷新点。源包版本同步只在项目内可解析到 `work/dsh-autonomy/package.json` 时生效；独立 zip 里没有 junction 源包，版本由包内 `package.json` 自己决定。
 ---
 
+### 2.27 发布失败的原子性与源包版本可见性（第 43 轮）
+
+第 43 轮第一条线实测：`release.mjs` 的 `syncSourcePackageVersion(version)` 原本在第 159 行紧跟 bump 执行，
+而 `deferred` 到第 246 行才声明、`stage` 到第 400 行才算出来。`work/tmp/audit-43.mjs` 在隔离临时仓库里跑
+`--bump patch --no-push`：`stage=released-partial`、远端 0 个 ref、无 Release、无资产，
+但源包已经写成 `0.3.55` ——  junction 真宿主会显示一个根本没上线的版本号（A-151 同族）。
+
+修法：把源包同步移到 `stage` 判定之后，并加 `if (stage === "released")` 守卫。
+重跑同一版本补齐缺失步骤后 `stage` 变 `released`，此时自然补写 —— 脚本幂等语义不变。
+守卫：`test/release-script.test.mjs` 钉住 `deferred → stage → sync` 的次序且 bump 处不得再出现同步调用；
+`test/release-atomicity.test.mjs` 行为级跑隔离 `--no-push`，断言 partial 时源包版本不变、副本版本已 bump。
 ### 覆盖守卫（verify-coverage，2026-11-30）
 
 事故：`install.test.mjs`（10 条）、`legacy-migration.test.mjs`（5 条）、`triage.test.mjs`（14 条）三个文件写好了、

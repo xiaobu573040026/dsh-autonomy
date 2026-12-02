@@ -291,6 +291,15 @@
 守卫：`test/runtime-readonly.test.mjs` 钉状态目录树三次 buildState 不变、`state.js` 不退回默认 `renderPinned`、`release.mjs` 有 `syncSourcePackageVersion(version);` 且能比对源包/发布副本版本；`test/release-script.test.mjs` 钉发布脚本结构与日志。
 ---
 
+## 2.8 发布失败的原子性与源包版本（第 43 轮，2026-12-03）
+
+失效模式：`released-partial` 的发布也会提前把新版本号写进 `work/dsh-autonomy/package.json`。
+profile 里的 `dsh-autonomy` 是指向该目录的 junction，真宿主 `/panel` 的 `readVersion()` 会显示这个未上线版本。
+实测（`work/tmp/audit-43-report.json`）：`partialStage=released-partial`、`remoteCount=0`、
+`hasReleaseUrl=false`、`hasAssetUrl=false`、`sourceVersionAfterPartial=0.3.55`。
+
+修法：`syncSourcePackageVersion(version)` 只在 `stage === "released"` 后调用。
+守卫：`test/release-atomicity.test.mjs` 行为级隔离发布；`test/release-script.test.mjs` 静态钉次序。
 ## 3. anchors/ — 锚点分片
 
 一个锚点一行 JSON，按域分片（`android-kernel` / `dsh` / `general` / `refs` / `tooling` / `trap` / `web`）。

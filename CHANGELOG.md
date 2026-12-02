@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.55] — 2026-12-02
+
+- 第43轮：发布 partial 不再提前写源包版本；源包同步只在 stage=released 后
+
 ## [0.3.54] — 2026-12-02
 
 - 第42轮：只读状态快照不再写 PINNED.md；发布同步源包版本；真宿主显示发布号

@@ -156,8 +156,8 @@ if (dryRun) {
 }
 pkg.version = version;
 fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
-syncSourcePackageVersion(version);
 log(`version → ${version}`);
+// 第 43 轮：源包版本延后到 stage=released 才写；partial 发布不能让 junction 真宿主看见未上线版本号。
 
 // ── 3. CHANGELOG ───────────────────────────────────────────────────────────
 const changelogPath = path.join(ROOT, "CHANGELOG.md");
@@ -398,6 +398,10 @@ if (!skipPush) {
 // 推送失败只打了一行警告（被我 tail 截掉），直到远端复核 404 才发现：脚本说 released，
 // 实际少一个产物。stage 与复核脚本用的是同一个词，就别让它撒谎。
 const stage = deferred.length === 0 ? "released" : "released-partial";
+// 第 43 轮：只有真的发布成功才把版本号暴露给 junction 真宿主。
+// released-partial 时 tag / Release / 资产缺任何一项；提前写源包会让人以为能下载（A-151）。
+// 重跑同一版本补齐后 stage 变 released，这里会自然补写 —— 脚本幂等。
+if (stage === "released") syncSourcePackageVersion(version);
 console.log(
   JSON.stringify(
     { stage, name: pkg.name, version, tag, zip: zipPath, releaseUrl, assetUrl, ...(deferred.length ? { deferred } : {}) },

@@ -120,10 +120,16 @@ test("发布失败不许被读成成功：deferred 与远端自证还在", { ski
   assert.ok(src.includes("ls-remote"), "缺远端自证");
 });
 
-test("发布后必须同步源包版本：junction 真宿主不显示旧号（第 42 轮）", { skip }, () => {
+test("源包版本只在 stage=released 后同步：partial 不许把未上线版本写进 junction 真宿主（第 43 轮）", { skip }, () => {
   const src = fs.readFileSync(RELEASE, "utf8");
   assert.ok(src.includes("function sourcePackagePath"), "发布脚本缺 sourcePackagePath()");
   assert.ok(src.includes("function syncSourcePackageVersion"), "发布脚本缺 syncSourcePackageVersion()");
-  assert.ok(src.includes("syncSourcePackageVersion(version);"), "发布后没有调用源包版本同步");
-  assert.ok(src.includes("源包版本"), "发布脚本没有把源包版本同步写进日志/证据");
+  const line = 'if (stage === "released") syncSourcePackageVersion(version);';
+  assert.ok(src.includes(line), "源包同步没有挂在 stage=released 之后");
+  const syncAt = src.indexOf(line);
+  const stageAt = src.indexOf("const stage = deferred.length === 0");
+  const deferredAt = src.indexOf("const deferred = [];");
+  assert.ok(stageAt > 0 && deferredAt > 0 && syncAt > stageAt && stageAt > deferredAt, "顺序错：deferred → stage → sync 必须是这个次序");
+  const bumpBlock = src.slice(src.indexOf("pkg.version = version;"), src.indexOf("// ── 3. CHANGELOG"));
+  assert.ok(!bumpBlock.includes("syncSourcePackageVersion(version);"), "bump 处仍有提前同步");
 });
