@@ -871,9 +871,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**51** 个，用例合计 **483** 条
+- 测试文件：**52** 个，用例合计 **486** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**54** 步
+- `npm run verify` 链：**55** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**144** 个（由 `bin/api-report.mjs` 生成）
 
@@ -939,6 +939,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 52. `node --test test/error-freshness.test.mjs`
 53. `node --test test/runtime-readonly.test.mjs`
 54. `node --test test/release-atomicity.test.mjs`
+55. `node --test test/token-store.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |

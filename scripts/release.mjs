@@ -18,13 +18,15 @@
  *   8. 发布    GitHub Release + 上传 zip 资产（幂等；网络错误与 5xx 重试 5 次，失败记 deferred）
  *   9. 快照    release/<ver> 分支
  *
- * 凭据顺序（A-DSH17 / A-085）：GH_TOKEN → work/tools/.secrets/token.json → GCM。
+ * 凭据顺序（A-DSH17 / A-085）：GH_TOKEN → token.enc(DPAPI) → 明文 token.json → GCM。
+ * token.enc 绑定当前 Windows 用户；明文仅过渡 fallback，全链验证后删除。
  * GCM 在本机已失效（credential-manager is not a git command），不能只靠它。
  * token 绝不打印、不写进 .git/config。
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { pushRef, realError } from "./push-util.mjs";
+import { readProtectedToken } from "./token-store.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -103,10 +105,14 @@ const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),
 // ── 凭据（只用于 REST API，push 靠 URL 里注入） ────────────────────────────
 function resolveToken() {
   if (process.env.GH_TOKEN) return process.env.GH_TOKEN;
-  const dev = path.resolve(ROOT, "..", "..", "tools", ".secrets", "token.json");
-  if (fs.existsSync(dev)) {
+  const dev = path.resolve(ROOT, "..", "..", "tools", ".secrets");
+  // DPAPI 密文优先：绑定当前用户，复制到别处解不开。
+  const enc = readProtectedToken(path.join(dev, "token.enc"));
+  if (enc) return enc;
+  const plain = path.join(dev, "token.json");
+  if (fs.existsSync(plain)) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(dev, "utf8"));
+      const parsed = JSON.parse(fs.readFileSync(plain, "utf8"));
       if (parsed && parsed.token) return String(parsed.token);
     } catch { /* fall through */ }
   }

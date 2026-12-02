@@ -23,7 +23,8 @@ const NL = String.fromCharCode(10);
 
 const REAL_RELEASE_SCRIPT = path.join(PKG_ROOT, "scripts", "release.mjs");
 const REAL_PUSH_UTIL = path.join(PKG_ROOT, "scripts", "push-util.mjs");
-const hasScripts = fs.existsSync(REAL_RELEASE_SCRIPT) && fs.existsSync(REAL_PUSH_UTIL);
+const REAL_TOKEN_STORE = path.join(PKG_ROOT, "scripts", "token-store.mjs");
+const hasScripts = fs.existsSync(REAL_RELEASE_SCRIPT) && fs.existsSync(REAL_PUSH_UTIL) && fs.existsSync(REAL_TOKEN_STORE);
 
 function rmrf(p) {
   fs.rmSync(p, { recursive: true, force: true });
@@ -72,6 +73,7 @@ function setup() {
   fs.writeFileSync(path.join(releaseRepo, "CHANGELOG.md"), `# Changelog${NL}${NL}## [Unreleased]${NL}${NL}`);
   fs.copyFileSync(REAL_RELEASE_SCRIPT, path.join(releaseRepo, "scripts", "release.mjs"));
   fs.copyFileSync(REAL_PUSH_UTIL, path.join(releaseRepo, "scripts", "push-util.mjs"));
+  fs.copyFileSync(REAL_TOKEN_STORE, path.join(releaseRepo, "scripts", "token-store.mjs"));
   git(["init", "-q"], releaseRepo);
   git(["add", "-A"], releaseRepo);
   git(["-c", "user.name=guard43", "-c", "user.email=guard43@example.invalid", "commit", "-qm", "seed"], releaseRepo);
