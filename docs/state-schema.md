@@ -300,6 +300,20 @@ profile 里的 `dsh-autonomy` 是指向该目录的 junction，真宿主 `/panel
 
 修法：`syncSourcePackageVersion(version)` 只在 `stage === "released"` 后调用。
 守卫：`test/release-atomicity.test.mjs` 行为级隔离发布；`test/release-script.test.mjs` 静态钉次序。
+
+## 2.9 发布凭据只存 DPAPI 密文（第 45 轮，2026-12-03）
+
+失效模式：`work/tools/.secrets/token.json` 以明文保存 GitHub PAT（143 B、mode 666），
+与 `release.mjs` 的 `resolveToken()` 直接读它 —— 任何能读该目录的进程都能复用，且仓库复制走即泄露。
+
+修法：`scripts/migrate-token.mjs` 一次性把明文转成 `token.enc`（`ProtectedData::Protect(..., CurrentUser)`，
+带 SHA256 前 16 位指纹比对，`--verify-only` 可只验不写）；`scripts/token-store.mjs` 负责解密读取并做
+`gh[pousr]_` 白名单；`scripts/rotate-token.mjs` 提供轮换（验活 → 写 tmp → 指纹比对 → 原子 rename → 收紧 ACL）。
+`release.mjs` 顺序改为 `GH_TOKEN` → `token.enc` → 明文 fallback → GCM。迁移验证通过后明文已删除，
+目录内只剩 `token.enc`（ACL 仅当前用户）。
+
+不在账本里：凭据本身从不进入 `.state/`；账本侧仍按第 33 轮脱敏规则抹成 `***`。
+
 ## 3. anchors/ — 锚点分片
 
 一个锚点一行 JSON，按域分片（`android-kernel` / `dsh` / `general` / `refs` / `tooling` / `trap` / `web`）。

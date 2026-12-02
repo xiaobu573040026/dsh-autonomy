@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.57] — 2026-12-02
+
+- 第45轮：GitHub token 迁到 DPAPI 密文并删除明文；新增 rotate-token 轮换脚本（验活+指纹+原子替换）；README 增补宿主重启/重载判据
+
 ## [0.3.56] — 2026-12-02
 
 - 第45轮：GitHub token 迁到 DPAPI 密文（token.enc）；明文 token.json 删除；凭据顺序 GH_TOKEN→token.enc→明文 fallback→GCM

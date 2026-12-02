@@ -871,7 +871,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**52** 个，用例合计 **486** 条
+- 测试文件：**52** 个，用例合计 **488** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
 - `npm run verify` 链：**55** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
@@ -1413,6 +1413,19 @@ bench（`work/tmp/bench-37b.mjs`，真实函数 + 真实 46 KB 文件 + 临时 s
 重跑同一版本补齐缺失步骤后 `stage` 变 `released`，此时自然补写 —— 脚本幂等语义不变。
 守卫：`test/release-script.test.mjs` 钉住 `deferred → stage → sync` 的次序且 bump 处不得再出现同步调用；
 `test/release-atomicity.test.mjs` 行为级跑隔离 `--no-push`，断言 partial 时源包版本不变、副本版本已 bump。
+
+### 2.28 发布凭据从明文迁到 DPAPI 密文（第 45 轮）
+
+第 33 轮解决的是「日志里不出现 token」，没解决「token 本身以明文躺在磁盘上」。第 45 轮取证：`work/tools/.secrets/token.json` 143 B、权限 666、内容就是那串 `gho_`，任何能读该目录的进程都能直接复用。
+
+设计取舍三条：
+
+1. **加密边界放在「当前 Windows 用户」而不是「本仓库」** —— 用 `ProtectedData::Protect(..., CurrentUser)`（DPAPI）。理由：仓库可能被整目录复制走，用户绑定的密文到了别的机器/别的用户会话就解不开，这条边界的强度与「谁能登录这台机器」一致，正是我们要的。代价是不可跨机器迁移，所以 `token.enc` 进 `.gitignore`，干净 clone 里没有它，`test/token-store.test.mjs` 的行为用例在无密文时 `skip` 而不是失败。
+2. **明文只经 stdin 进 PowerShell，不进 argv、不进临时明文文件** —— 第一版把路径当额外参数传给 `powershell.exe -Command`，被拼到脚本末尾当代码解析，报 `表达式或语句中包含意外的标记`（E5）。改成 `psQuote()` 把路径写成单引号字面量嵌进脚本，token 从 `[Console]::In.ReadToEnd()` 读。
+3. **换 token 要有一步到位的手段，且失败不能破坏现有凭据** —— `rotate-token.mjs` 写 `token.enc.tmp` → 解密回来比对 SHA256 前 16 位指纹 → `renameSync` 原子替换。任一步失败只删临时文件，旧 `token.enc` 原样可用。换之前先打 GitHub `/user` 验活：换进去一个死 token 比不换更糟。
+
+`release.mjs` 凭据顺序改为 `GH_TOKEN` → `token.enc`(DPAPI) → 明文 `token.json`（过渡 fallback）→ GCM。守卫：`test/token-store.test.mjs` 5 条（密文读取早于明文 fallback 的源码次序、`ProtectedData`+`CurrentUser`+白名单、不打印、轮换脚本先验活且明文走 stdin）。发布前 verify 里跑的就是这 5 条，所以「密文路径坏了」会在推送之前拦下来。
+
 ### 覆盖守卫（verify-coverage，2026-11-30）
 
 事故：`install.test.mjs`（10 条）、`legacy-migration.test.mjs`（5 条）、`triage.test.mjs`（14 条）三个文件写好了、

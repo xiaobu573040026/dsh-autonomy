@@ -57,3 +57,22 @@ test("token.enc 能解出合法 GitHub token（本机有密文时）", {
   assert.ok(token, "DPAPI 应能解出 token（当前用户/当前机器）");
   assert.match(token, /^gh[pousr]_[A-Za-z0-9_]+$/, "解出的必须是 GitHub token 格式");
 });
+
+// ── 第 45 轮补充：轮换脚本必须能换 token，且不靠命令行传明文 ──
+const ROTATE = path.join(PKG_ROOT, "scripts", "rotate-token.mjs");
+const rotateSrc = fs.existsSync(ROTATE) ? fs.readFileSync(ROTATE, "utf8") : "";
+
+test("轮换脚本存在且有验活与指纹校验", () => {
+  assert.ok(rotateSrc, "scripts/rotate-token.mjs 必须存在（换 token 要有一步到位的手段）");
+  assert.ok(rotateSrc.includes("https://api.github.com/user"), "轮换前必须验活，否则换进去一个死 token");
+  assert.ok(rotateSrc.includes("sha16(") && rotateSrc.includes("指纹不一致"), "必须比对新旧指纹，防止密文写坏");
+  assert.ok(rotateSrc.includes("renameSync"), "必须原子替换，不能就地覆盖 token.enc");
+});
+
+test("轮换脚本不把明文放进命令行参数", () => {
+  // 明文只允许经 stdin 送进 PowerShell；出现在 argv 或临时明文文件里都算泄露
+  assert.ok(!/--token\b|argv\[.*token/i.test(rotateSrc), "不得提供 --token 这类明文字面参数");
+  assert.ok(rotateSrc.includes("[Console]::In.ReadToEnd()"), "明文必须从 stdin 读，不落临时文件");
+  assert.ok(rotateSrc.includes("ROTATE_TOKEN_OK=1"), "成功必须给一个可判定的标记");
+  assert.ok(!/console\.log\([^)]*token\s*[,)]/.test(rotateSrc), "不得直接打印 token 变量");
+});

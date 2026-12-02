@@ -85,6 +85,34 @@
 （`test/redact.test.mjs` 第 9 条盯着）。另一半是**代码不许被误伤**：`const token = process.env.X`
 这种片段原样保留，抹掉它等于把证据毁成乱码。
 
+### 发布凭据：只存 DPAPI 密文，明文不落盘（第 45 轮）
+
+第 33 轮解决的是「日志里别出现 token」，第 45 轮解决的是「token 本身别以明文躺在磁盘上」。之前 `work/tools/.secrets/token.json` 是 143 B、权限 666、内容就是那串 `gho_` —— 任何能读这个目录的进程都能直接拿去用。
+
+现在的形状：
+
+| 文件 | 内容 | 权限 |
+|---|---|---|
+| `work/tools/.secrets/token.enc` | DPAPI(`CurrentUser`) 加密的 token，262 B | ACL 只留当前用户 |
+| `work/tools/.secrets/token.json` | **已删除**（迁移脚本验证通过后才删） | —— |
+
+`scripts/token-store.mjs` 负责解密读取（PowerShell 走 `ProtectedData::Unprotect` + `CurrentUser` scope，解出来的明文只在内存里，且要过 `gh[pousr]_` 白名单才被接受）；`scripts/migrate-token.mjs` 是一次性迁移（明文→密文，带 SHA256 前 16 位指纹比对，`--verify-only` 可只验不写）；`scripts/rotate-token.mjs` 是轮换入口。
+
+`release.mjs` 的凭据顺序：`GH_TOKEN` → `token.enc`(DPAPI) → 明文 `token.json`（过渡 fallback）→ GCM。GCM 在本机已失效（`credential-manager is not a git command`），不能只靠它。
+
+换 token 的正确姿势（明文不进命令行、不进临时文件）：
+
+```bash
+cd work/release/dsh-autonomy
+node scripts/rotate-token.mjs                  # 交互粘贴
+# 或：$env:GH_NEW_TOKEN="ghp_..."; node scripts/rotate-token.mjs --from-env
+# 或：node scripts/rotate-token.mjs --from-file C:\tmp\new-token.txt
+```
+
+它做五件事：校验前缀/长度 → 打 GitHub `/user` 验活（换进去一个死 token 比不换更糟）→ DPAPI 加密写 `token.enc.tmp` → 解密回来比对指纹 → 原子 `rename` 覆盖并收紧 ACL。任一步失败都不动现有 `token.enc`，旧凭据仍可用。**换完之后记得去 GitHub 吊销旧 token** —— 脚本只能换本地这份，吊销得你点。
+
+守卫：`test/token-store.test.mjs` 5 条（密文优先于明文的顺序、DPAPI scope、白名单、不打印、轮换脚本先验活且明文走 stdin）。
+
 ### 账本语义字典（第 34 轮）
 
 `.state/` 里 9 个 JSONL、5 个 JSON、锚点分片，一共 88 个字段名 —— 每个都在
@@ -219,6 +247,30 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 契约全部取自 `dsh-free-search` / `dsh-ops` 的源码实证（载荷形状、`exports{name,inject,apply}`、`slots.inject`+`slots.register` 签名、组件 `props{subject,t,api,plugins}`）。侧栏 `sidebar.panellist` + `main` 两槽的写法照 `dsh-free-search/lib/client.js`（`label: () => panelLabel()`、完整页注册到 `main`），详情卡沿用 `dsh-ops`；其中一条关键守卫写在详情卡组件第一行：`if (subject?.pkg?.name !== "dsh-autonomy") return null` —— 槽位对**每一个**详情页都挂载，不守卫就会把卡片画到别人的插件上（dsh-ops 源码注释里的原话）。
 
 > 改这个文件后**必须重启宿主**才会生效（A-DSH62：改源码 ≠ 改运行中的插件），且客户端 bundle 由浏览器加载，刷新页面未必够。
+
+### 装在真宿主里之后：什么改动需要重启，怎么确认它真的生效（第 42/45 轮实测）
+
+这一节回答的是运维问题，不是开发问题：**代码写对了，运行中的实例却没换过来**，症状和「写错了」完全一样（面板显示旧版本号、`/state` 里没有新字段）。三轮真机事故（第 41 轮无 `cacheHealth`、第 42 轮 `/panel` 报 0.3.45、第 43 轮 partial 发布把未上线版本写进源包）都出自这一族。
+
+| 改动位置 | 生效方式 | 不生效的表现 |
+|---|---|---|
+| `lib/client.js`（渲染层、侧栏槽位） | 刷新页面即可；宿主重新加载 client bundle 时自动换 | 页面渲染的是旧组件，`/dsh-autonomy/api/panel` 或 bundle 里搜不到新文案 |
+| `lib/index.js` 与 `lib/core/*`（Host 半部、HTTP 路由、`buildState`） | **必须让宿主重新求值入口模块**（重启进程，或 `plugin_manager` 对 `include:autonomy` 做一次 `enabled:false→true` 的 reload） | `/dsh-autonomy/api/state` 返回的字段少一个，或 `<panel>` 里没有新代码 |
+| `scripts/*.mjs`（发布/迁移/轮换工具） | 下次执行即生效，不涉及宿主 | —— |
+| `package.json` 的 `version` | 只在下次启动/`readVersion()` 时被读 | 面板页脚版本号与源包不一致 |
+
+三条判据，任选其一即可确认「换过来的确实是新代码」，不要凭感觉：
+
+```bash
+# 1) 运行态字段（最硬的证据：字段存在说明入口模块重新求值过）
+node -e "fetch('http://127.0.0.1:52326/dsh-autonomy/api/state').then(r=>r.json()).then(s=>console.log('cacheHealth', Boolean(s.cacheHealth), 'anchors', s.anchorCount))"
+# 2) 运行态版本（junction 安装时读的是源码 package.json）
+node -e "fetch('http://127.0.0.1:52326/dsh-autonomy/api/panel').then(r=>r.text()).then(t=>console.log((t.match(/v?0\.3\.\d+/g)||[])[0]))"
+# 3) 静态对照：磁盘文件已经是新的吗（用来区分「没写好」和「没换过来」）
+node -p "require('./lib/core/state.js') && 'disk-ok'"
+```
+
+安装形态也会影响版本号的可信度：本机 profile 里 `node_modules/dsh-autonomy` 是指向工作源码的 **Windows Junction**（A-182），所以宿主的 `readVersion()` 读到的是**源码目录**的 `package.json`，而不是发布副本的版本。为此发布脚本在 `stage === "released"` 之后会显式把版本同步回源包（`syncSourcePackageVersion`），失败发布（`released-partial`）则**不得**同步 —— 否则真宿主会显示一个根本没上线的版本号（第 43 轮缺陷，`test/release-atomicity.test.mjs` 2 条守着）。
 
 ### 配色必须跟随宿主主题（2026-11-29 真机事故）
 
