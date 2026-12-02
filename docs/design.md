@@ -871,9 +871,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**47** 个，用例合计 **463** 条
+- 测试文件：**48** 个，用例合计 **471** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**50** 步
+- `npm run verify` 链：**51** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**144** 个（由 `bin/api-report.mjs` 生成）
 
@@ -935,6 +935,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 48. `node --test test/catalog-hygiene.test.mjs`
 49. `node --test test/read-amplification.test.mjs`
 50. `node --test test/read-staleness.test.mjs`
+51. `node --test test/write-concurrency.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1357,6 +1358,28 @@ bench（`work/tmp/bench-37b.mjs`，真实函数 + 真实 46 KB 文件 + 临时 s
 **怎么测的**：`node --test test/read-staleness.test.mjs` 8/8（`NEW2_EXIT=0`，24.0675 / 31.7054 / 19.2731 / 19.3442 / 456.664 / 175.3083 / 11.2698 / 3.4663 ms）；旧守卫 `node --test test/read-amplification.test.mjs` 仍 7/7（`EXISTING_EXIT=0`）；`node bin/api-report.mjs --check` 仍是 144 个导出（本轮没有新增 export）；`npm run verify` 50 步全绿。
 
 **失效模式与代价**（不假装修完）：同一路径上若 `ctimeMs` 也被外部工具伪造且 `ino` 复用，版本戳仍可能撞 —— 那时该用内容哈希或写序号，而不是继续加字段；`oversized` 文件每次都读盘（9 MiB 归档片是有意的取舍）；工作集真超 32 MiB 时 LRU 抖动会让一次 `buildState` 内重复读盘，该调大预算或把归档拆片；`readJsonl` 保持同步读，不许为了「并发更快」改成异步（守卫第 7 条钉住）；跨进程看到的仍是磁盘，CLI 不会被本进程缓存骗到。
+
+### 2.24 第 40 轮：写侧会不会把一份账本短暂写成「空」
+
+**取证**（`work/tmp/audit-40.mjs`，真实多进程，不靠推理）：第 38/39 轮把读侧治完了，写侧还留着四个没证伪过的假设 —— `rename 失败先删目标没事`、`ENOENT 就是文件不存在`、`读-改-写只把写包进锁就够`、`进程退出时统计已经落盘了`。
+
+- 8 个 writer × 100 行并发 `appendJsonl`：`cleanLost=0` / `cleanBadLines=0`；半行种子 `halfGoodLines=800` / `halfBadLines=1`（只剩预置那一条）⇒ **无关**，O_APPEND 单行原子追加复现（A-DSH74），保持不加锁（试过：加锁让 verify 2.0s → 20.5s）。
+- monkeypatch `fs.renameSync` 首轮抛 EPERM，在 `fs.rmSync(file)` 之后立刻 `readJsonl`：预热 `warmRows=3`，窗口里 `windowRows=0` / `collapsedToEmpty=true` ⇒ **真缺陷**。旧 `writeAtomic` 为绕开 Windows rename 偶发 EPERM，先删目标再 rename，读侧把 ENOENT 吞成空账本（A-172）。
+- `markRecallUsed` 双进程各回填一条不同命中：`expectedUsed=2` / `actualUsed=1`；静态表 `economics_rewriteJsonl=1` / `recalllog_writeAtomic=1` / 两者 `mutateJsonl=0` ⇒ **真缺陷**。读-改-写三段式没整段进锁，后写方用旧快照整份覆盖先写方，还抹掉 `badLines`。
+- `observeToolCall` 3 次后 `process.exit(0)`：磁盘 `noFlush_onDisk=0`，显式 flush 是 `withFlush_onDisk=3`，`lostWithoutHook=3` ⇒ **真缺陷**。5 分钟 `runMaintenance` 与 20 次/5 秒节流都等不到正常退出。
+- `migrateLegacyFiles` 在 `lib/index.js:239` / `:306` 启动/配置各跑一次，无 `withLockRetry` ⇒ **真缺陷**。迁移与别的写账本路径之间没有互斥。
+
+**五条真缺陷**：① `writeAtomic` 删目标制造 ENOENT 空窗；② `readJsonl` 把「刚才还在、读时消失」静默降级成空；③ `markCovered` / `markRecallUsed` 锁外读改写；④ `migrateLegacyFiles` 无锁；⑤ `catalog.js` 无 `process` 退出钩子。
+
+**改法**（`lib/core/store.js` / `economics.js` / `recalllog.js` / `catalog.js`）：`writeAtomic` 用 `WRITE_RENAME_RETRIES` 重试 `renameSync`，绝不 `rmSync(file)`，仍失败保留旧文件并抛错；`readJsonl` 记 `wasPresent = stamp !== null || jsonlCache.has(file)`，ENOENT 重试 `READ_ENOENT_RETRIES` 次，曾存在仍消失就抛「账本读取时消失，拒绝当作空账本」（面板 `computeState` 有 try/catch，会显示在顶部红条）；两个读改写模块整段改用 `mutateJsonl`（`withLockRetry` + 保留 `badLines`，无改动返回 `null` 不写盘）；`migrateLegacyFiles` 整段进 `withLockRetry(path.join(stateRoot, ".lock"))` 并在锁内重查旧文件；`catalog.js` 注册 `process.once("exit", flushAllCatalogs)` 遍历 `pending.keys()` 强制 `flushCatalog`，目录已删就 forget 不 recreate。派生值仍每次现算，缓存的还是字节不是结论（A-DSH25 / A-DSH98）。
+
+**守卫**（`test/write-concurrency.test.mjs`，8 个用例）：并发 append 不撕裂半行、不丢行；从未存在的账本可以是空 / 曾经存在的账本被删后必须抛错；`writeAtomic` 覆盖已存在文件时不删目标；`markCovered` 双进程认领不同 `callId` 不许后写覆盖先写；`markRecallUsed` 双进程回填不同命中且坏行不丢；`process.exit(0)` 不丢 catalog 节流统计；`migrateLegacyFiles` 进锁后不残留 `.lock` 且两份并存仍合并去重；源码守卫钉「写侧去空窗 / 读侧认存在 / 读改写进锁 / 退出钩子 / 迁移进锁」。
+
+**守卫有效性自检**：第 8 条第一次跑 7/8，原文 `AssertionError [ERR_ASSERTION]: writeAtomic 又在删目标，ENOENT 空窗会回来` —— `fnBody` 用固定 2600 字符跨度，把 `writeAtomic` **注释里引用旧写法** `` `fs.rmSync(file)` + `fs.renameSync(tmp,file)` `` 也收了进来。这与第 38 轮远端复核把注释里的 `` `traps: "traps.jsonl"` 已删除 `` 当成代码、第 39 轮 annotated tag 拿 tag 对象 sha 比 commit sha 是同一种病：**在字符串层面判结构**。修法是把 `fnBody` 改成精确切到顶格 `"\n}\n"`、再用 `stripLineComments()` 剥掉整行 `//` 注释后复跑 8/8。三轮连起来的教训：钉结构、剥注释、先解引用，不要钉某个字符串有没有出现过。
+
+**怎么测的**：`node --test test/write-concurrency.test.mjs` 8/8（`work/round40-new-guard2.log`，`NEW_GUARD_EXIT=0`，9.108 s）；42 条关键回归（迁移 / 覆盖 / 召回 / 读放大 / 陈旧读 / 工具账本 / 状态快照）42/42（`work/round40-regression.log`，`REGRESSION_EXIT=0`）；`node bin/api-report.mjs --check` 144 个导出；收尾时由 51 步 `npm run verify` 全链复验。
+
+**失效模式与代价**（不假装修完）：`process.once("exit")` 覆盖正常退出与 `process.exit`，SIGKILL / 宿主硬崩溃仍丢最近 ≤20 次观测统计（统计不是账本真相）；读侧重试 3 次 × 5 ms 只兜住短窗口，窗口更长时宁可抛错也不拿空账本假装成功；`withLockRetry` 是同机文件锁，跨机器共享目录不在契约内；`appendJsonl` 仍不加锁，换文件系统或网络盘时守卫第 1 条会先红。
 
 ---
 

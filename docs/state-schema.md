@@ -252,6 +252,28 @@
 
 **仍存在的失效模式**（不假装修完）：同一路径上若 `ctimeMs` 也被外部工具伪造且 `ino` 复用，版本戳仍可能撞；`oversized` 文件每次都读盘（9 MiB 归档片是有意的取舍）；工作集真超 32 MiB 时 LRU 抖动会让一次 `buildState` 内重复读盘 —— 那时该调大预算或把归档拆片，而不是把缓存改成「缓存结论」。
 
+### 2.5 写侧并发与丢数据 — 空窗、覆盖、退出钩子（第 40 轮）
+
+`work/tmp/audit-40.mjs` 用真实多进程样本测写侧（不是推理）：
+
+| 面 | 实测原始结果 | 结论 |
+|---|---|---|
+| 并发 `appendJsonl` | 8 writers × 100 行；`cleanLost=0` / `cleanBadLines=0`；半行种子 `halfGoodLines=800` / `halfBadLines=1`（只剩预置那一条） | O_APPEND 单行原子追加在本机复现（A-DSH74），保持不加锁 —— 加锁会让 verify 从 2.0s 变 20.5s |
+| 原子写空窗 | `warmRows=3` / `windowRows=0` / `collapsedToEmpty=true` | `writeAtomic` 曾先 `rmSync(file)` 再 `rename`，那个窗口里 `readJsonl` 把 3 行账本静默返回成 0 行（A-172：读失败 ≠ 不存在） |
+| 读-改-写 | `markRecallUsed` 双进程 `expectedUsed=2` / `actualUsed=1`；静态表 `economics_rewriteJsonl=1` / `recalllog_writeAtomic=1` | 锁只包写（或完全无锁）时，后写方用旧快照整份覆盖先写方 |
+| 进程退出丢统计 | `noFlush_onDisk=0` / `withFlush_onDisk=3` / `lostWithoutHook=3` | `process.exit(0)` 不跑 5 分钟维护点，节流里未落盘的观测统计全丢 |
+| 迁移竞争 | `migrateLegacyFiles` 无 `withLockRetry`，在 `lib/index.js:239` / `:306` 启动时各跑一次 | 启动/配置与别的写账本路径之间没有互斥 |
+
+| 修法 | 落在哪里 | 谁在守 |
+|---|---|---|
+| `writeAtomic` 用 `WRITE_RENAME_RETRIES` 重试 `renameSync`，绝不删目标；仍失败保留旧文件、删 tmp、抛错 | `lib/core/store.js` | 覆盖已存在文件时不删目标、不制造 ENOENT 空窗 |
+| `readJsonl` 记 `wasPresent = stamp !== null \|\| jsonlCache.has(file)`，ENOENT 重试 `READ_ENOENT_RETRIES` 次；曾存在仍消失就抛「账本读取时消失，拒绝当作空账本」 | `lib/core/store.js` | 从未存在的账本可以是空；曾经存在的账本被删后必须抛错 |
+| `markCovered` / `markRecallUsed` 整段改 `mutateJsonl`（`withLockRetry` + 保留 `badLines`），`touched` / `marked` 为 0 返回 `null` 不写盘 | `lib/core/economics.js` / `lib/core/recalllog.js` | 双进程各认领不同 `callId` / `ids`，最终两条都在；坏行不丢 |
+| `migrateLegacyFiles` 整段 `withLockRetry(path.join(stateRoot, ".lock"))`，进锁后重查旧文件；没旧文件不建锁 | `lib/core/store.js` | 两份并存仍合并去重、`.lock` 不残留、重复调用幂等 |
+| `process.once("exit", flushAllCatalogs)` 遍历 `pending.keys()` 强制 `flushCatalog`；目录已删就 forget 不 recreate | `lib/core/catalog.js` | `process.exit(0)` 不丢节流里未落盘的统计 |
+
+这不是「再给 append 加锁」：O_APPEND 在 Windows 同分区单行原子追加已用真实并发复现，换文件系统或网络盘时守卫第 1 条会先红。`process.once("exit")` 只覆盖正常退出与 `process.exit`；SIGKILL / 宿主硬崩溃仍丢最近 ≤20 次**观测统计**（统计不是账本真相，`gates.jsonl` / `evidence-ledger.jsonl` 不丢）。读侧重试 3 次 × 5 ms 是窗口兜底，不是无限等待：窗口更长时把错误抛给面板顶部红条，而不是拿空账本假装成功。`withLockRetry` 是同机文件锁，跨机器共享目录不在契约内。谁在守：`test/write-concurrency.test.mjs` 8 个用例。
+
 ---
 
 ## 3. anchors/ — 锚点分片

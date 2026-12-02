@@ -274,7 +274,7 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 50 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 51 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
@@ -297,6 +297,7 @@ node --test test/store.test.mjs      # 状态目录解析，6 个用例（对象
 node --test test/state-cache.test.mjs # 状态快照缓存，2 个用例（TTL 内复用同一份快照；聚合抛错仍返回对象）
 node --test test/read-amplification.test.mjs # 读放大守卫，7 个用例（冷读一次 / 热读命中 / 写后立刻读新值 / 跨进程失效 / 隔离副本 / 归档统计缓存 / 源码不许退化）
 node --test test/read-staleness.test.mjs # 陈旧读守卫，8 个用例（同戳改写 / 归档同款 / 迁移两分支 / LRU 驱逐 / 超大文件 / 并发边界 / 源码不许退化）
+node --test test/write-concurrency.test.mjs # 写侧并发守卫，8 个用例（并发 append / ENOENT 不许空 / rename 不删目标 / 双进程认领 / 双进程回填 / 退出钩子 / 迁移进锁 / 源码不许退化）
 node test/smoke-installed.mjs       # 用真 profile 的模块解析冒烟，25 条断言 + 1 条 INFO
 node --test test/fuzz-state.test.mjs     # 状态文件损坏 fuzz，28 条
 node --test test/concurrency.test.mjs    # 并发读改写，4 条（真的开子进程）

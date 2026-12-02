@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-02T00:02:33.901Z｜文件 22 个｜导出 144 个
+生成时间：2026-12-02T08:45:31.268Z｜文件 22 个｜导出 144 个
 
 ## 速查表（按文件）
 
@@ -62,7 +62,7 @@
 | `lib/core/economics.js` | `computeKpi` | `stateRoot, { persist = true } = {}` | 对象 | 是 |
 | `lib/core/economics.js` | `decideCompression` | `stateRoot, input` | { recorded, false } \| { pins, recorded, false } \| { pins, recorded, true } | 是 |
 | `lib/core/economics.js` | `loadKpi` | `stateRoot` | 调用 computeKpi(stateRoot, { persist: false }(…) |  |
-| `lib/core/economics.js` | `markCovered` | `stateRoot, { callId, pins, anchorId }` | 变量 row \| 对象字面量 \| { touched, weakOnly } | 是 |
+| `lib/core/economics.js` | `markCovered` | `stateRoot, { callId, pins, anchorId }` | 变量 row \| 对象字面量 \| 变量 touched \| { touched, weakOnly } |  |
 | `lib/core/economics.js` | `renderKpi` | `stateRoot` | 变量 lines |  |
 | `lib/core/gate.js` | `auditGate` | `stateRoot, entry` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/gate.js` | `compactPending` | `stateRoot, { keepClosed = 200 } = {}` | null \| 数组 \| 对象 | 是 |
@@ -112,7 +112,7 @@
 | `lib/core/pack.js` | `readPackFile` | `file` | 变量 parsed |  |
 | `lib/core/pack.js` | `renderPack` | `pack` | 变量 lines |  |
 | `lib/core/pack.js` | `writePackFile` | `pack, file` | { path, file, bytes, counts, null } | 是 |
-| `lib/core/recalllog.js` | `markRecallUsed` | `stateRoot, ids, kind = "anchor-link"` | { marked } | 是 |
+| `lib/core/recalllog.js` | `markRecallUsed` | `stateRoot, ids, kind = "anchor-link"` | { marked } \| null \| 变量 marked |  |
 | `lib/core/recalllog.js` | `recallUsage` | `stateRoot` | 变量 used |  |
 | `lib/core/redact.js` | `hasSecret` | `text` | boolean \| 需读源码 |  |
 | `lib/core/redact.js` | `redact` | `text` | 变量 typeof \| 变量 text |  |
