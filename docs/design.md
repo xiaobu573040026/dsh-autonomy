@@ -871,9 +871,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**48** 个，用例合计 **471** 条
+- 测试文件：**49** 个，用例合计 **477** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**51** 步
+- `npm run verify` 链：**52** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**144** 个（由 `bin/api-report.mjs` 生成）
 
@@ -936,6 +936,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 49. `node --test test/read-amplification.test.mjs`
 50. `node --test test/read-staleness.test.mjs`
 51. `node --test test/write-concurrency.test.mjs`
+52. `node --test test/error-freshness.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1380,6 +1381,12 @@ bench（`work/tmp/bench-37b.mjs`，真实函数 + 真实 46 KB 文件 + 临时 s
 **怎么测的**：`node --test test/write-concurrency.test.mjs` 8/8（`work/round40-new-guard2.log`，`NEW_GUARD_EXIT=0`，9.108 s）；42 条关键回归（迁移 / 覆盖 / 召回 / 读放大 / 陈旧读 / 工具账本 / 状态快照）42/42（`work/round40-regression.log`，`REGRESSION_EXIT=0`）；`node bin/api-report.mjs --check` 144 个导出；收尾时由 51 步 `npm run verify` 全链复验。
 
 **失效模式与代价**（不假装修完）：`process.once("exit")` 覆盖正常退出与 `process.exit`，SIGKILL / 宿主硬崩溃仍丢最近 ≤20 次观测统计（统计不是账本真相）；读侧重试 3 次 × 5 ms 只兜住短窗口，窗口更长时宁可抛错也不拿空账本假装成功；`withLockRetry` 是同机文件锁，跨机器共享目录不在契约内；`appendJsonl` 仍不加锁，换文件系统或网络盘时守卫第 1 条会先红。
+
+### 2.25 错误传播与面板新鲜度（第 41 轮）
+
+这一轮盯的是「第 40 轮让 `readJsonl` 开始抛错之后，上层有没有把真失败降级成漂亮数字」。审计脚本 `work/tmp/audit-41.mjs` 的原始输出证明：读失败曾被局部 catch 吞成局部缺失，错误 body 被 3 秒 TTL 缓存，成功快照遮住后续失败，HTTP 500 后 HTML 面板仍保留旧数字，缓存优化指标没有露出。
+
+设计取舍：不推翻 A-DSH82 —— 服务端 200 带 `error` 时仍显示当前残缺 body 能读到的部分；补上边界是「能读到的部分不是上一次成功数据」。`stateFingerprint` 只做廉价 stat/readdir，不解析账本、不写盘；它是 TTL 复用的安全阀，不是第二份真相。`cacheHealth` 由 `buildState` 统一发出，React、HTML 面板、CLI 只是排版不同，不另算数字（A-DSH25 / A-DSH98）。覆盖守卫 `test/error-freshness.test.mjs` 接入 verify 链，防止任何一处回退到「— 看起来很干净」。
 
 ---
 

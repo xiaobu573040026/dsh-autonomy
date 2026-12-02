@@ -274,6 +274,12 @@
 
 这不是「再给 append 加锁」：O_APPEND 在 Windows 同分区单行原子追加已用真实并发复现，换文件系统或网络盘时守卫第 1 条会先红。`process.once("exit")` 只覆盖正常退出与 `process.exit`；SIGKILL / 宿主硬崩溃仍丢最近 ≤20 次**观测统计**（统计不是账本真相，`gates.jsonl` / `evidence-ledger.jsonl` 不丢）。读侧重试 3 次 × 5 ms 是窗口兜底，不是无限等待：窗口更长时把错误抛给面板顶部红条，而不是拿空账本假装成功。`withLockRetry` 是同机文件锁，跨机器共享目录不在契约内。谁在守：`test/write-concurrency.test.mjs` 8 个用例。
 
+## 2.6 错误传播与面板新鲜度（第 41 轮，2026-12-02）
+
+`work/tmp/audit-41.mjs` 实测出四个失效模式：① `selfAudit` / `archiveStats` 的局部 catch 把真失败吞成 `audit=null` / `archives={}`；② 成功快照 3 秒 TTL 会遮住之后的账本失败，错误 body 本身也会被缓存并在恢复后重复显示；③ `readCacheStats()` / `catalogWriteStats()` / `archiveCacheStats()` 没有进入统一快照，用户看不见命中率、驱逐、oversized 与退出 flush 钩子；④ HTML 面板 HTTP 500 / 超时只显示错误条，却保留六张卡的旧数字。
+
+修法：局部读失败带上下文抛出；`buildState` 返回 `cacheHealth`；`readState` 用状态目录指纹阻止陈旧成功快照复用，且错误快照不进 TTL；HTML 面板在 HTTP 失败时清空旧 DOM，200 带 `error` 时仍按 A-DSH82 只渲染当前残缺 body 能读到的部分；React 页脚、HTML 面板与 CLI 人读输出都显示缓存健康度。守卫是 `test/error-freshness.test.mjs`，它钉住「失败冒泡、错误不复用、恢复立刻可见、六张卡不留旧数字、cacheHealth 四处可见」。
+
 ---
 
 ## 3. anchors/ — 锚点分片

@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.53] — 2026-12-02
+
+- 第41轮：错误传播与面板新鲜度；错误快照不进TTL；面板失败清旧数据；缓存健康度露出
+
 ## [0.3.52] — 2026-12-02
 
 - 第40轮：写侧并发与丢数据治理（writeAtomic 不再删目标制造 ENOENT 空窗、readJsonl 认出刚存在账本被删并抛错、markCovered/markRecallUsed 整段进 mutateJsonl 锁、migrateLegacyFiles 进锁、catalog process exit hook 强制 flush）；新增守卫 test/write-concurrency.test.mjs 8 条；verify 51 步/48 文件/471 用例/144 导出

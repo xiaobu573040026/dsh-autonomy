@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-02T08:45:31.268Z｜文件 22 个｜导出 144 个
+生成时间：2026-12-02T14:45:01.159Z｜文件 22 个｜导出 144 个
 
 ## 速查表（按文件）
 
@@ -35,7 +35,7 @@
 | `lib/core/archive.js` | `clearArchiveStatsCache` | `（无）` | 无 return（可能抛异常或纯副作用） |  |
 | `lib/core/archive.js` | `readArchive` | `stateRoot, fileName` | { rows, files } |  |
 | `lib/core/archive.js` | `readWithArchive` | `stateRoot, fileName` | 变量 ta \| 变量 all |  |
-| `lib/core/catalog.js` | `catalogWriteStats` | `stateRoot` | { writes, pending } |  |
+| `lib/core/catalog.js` | `catalogWriteStats` | `stateRoot` | 对象字面量 |  |
 | `lib/core/catalog.js` | `diffCapabilities` | `stateRoot` | { fresh, flipped, total } |  |
 | `lib/core/catalog.js` | `flushCatalog` | `stateRoot, { force = true } = {}` | boolean |  |
 | `lib/core/catalog.js` | `isValidToolName` | `name` | 变量 TOOL_NAME_RE |  |
@@ -124,7 +124,7 @@
 | `lib/core/selfaudit.js` | `auditReminder` | `result, { maxItems = 3 } = {}` | null \| 变量 lines |  |
 | `lib/core/selfaudit.js` | `renderAudit` | `result` | 变量 lines |  |
 | `lib/core/selfaudit.js` | `selfAudit` | `stateRoot, opts = {}` | boolean \| 需读源码 \| 对象字面量 \| { ts, checks, score, verdict, stateFiles } |  |
-| `lib/core/state.js` | `buildState` | `stateRoot, config = {}` | 对象字面量 \| null \| 对象 |  |
+| `lib/core/state.js` | `buildState` | `stateRoot, config = {}` | 对象字面量 \| 对象 |  |
 | `lib/core/store.js` | `appendJsonl` | `file, record` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `at` | `stateRoot, ...parts` | 变量 path |  |
 | `lib/core/store.js` | `clearReadCache` | `（无）` | 无 return（可能抛异常或纯副作用） |  |

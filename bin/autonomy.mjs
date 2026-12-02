@@ -255,6 +255,13 @@ function main() {
       );
       emit(`L2 欠账   ${Array.isArray(l2Debts) ? l2Debts.length : "—"} 条（该做，但做完要能说清凭什么）\n`);
       emit(`步骤      count=${steps?.count ?? "—"} lastTool=${steps?.lastTool ?? "—"}\n`);
+      const cache = snapshot.cacheHealth ?? {};
+      const r = cache.readJsonl ?? {};
+      const w = cache.catalog ?? {};
+      const a = cache.archive ?? {};
+      emit("缓存健康度  读缓存 hits=" + String(r.hits ?? "—") + " misses=" + String(r.misses ?? "—") + " reads=" + String(r.reads ?? "—") + " evictions=" + String(r.evictions ?? "—") + " oversized=" + String(r.oversized ?? "—") + "\n");
+      emit("  工具账本    writes=" + String(w.writes ?? "—") + " pending=" + String(w.pending ?? "—") + " exitHook=" + String(w.exitHookRegistered ? "已注册" : "—") + "\n");
+      emit("  归档缓存    files=" + String(a.files ?? "—") + " hits=" + String(a.hits ?? "—") + " misses=" + String(a.misses ?? "—") + "\n");
       emit(`\n${renderKpi(stateRoot)}\n`);
       emit(`\n${renderCatalog(stateRoot, 8)}\n`);
       return;
