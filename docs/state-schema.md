@@ -204,10 +204,31 @@
 **知识库里的「陷阱」分段一直是空的，而且看不出来是空的**。
 
 真相在别处：`kind === "trap"` 的锚点真实落在 `.state/anchors/<domain>.jsonl`（`anchors.js` 的 `anchorFile` / `loadAnchors`）。
-第 37 轮把 `kb.js` 改成直接读锚点分片并筛 `kind === "trap"`，`LAYOUT.traps` 保留为历史声明但不再有读取点。
+第 37 轮把 `kb.js` 改成直接读锚点分片并筛 `kind === "trap"`；第 38 轮连 `LAYOUT.traps` 这个声明也从 `store.js` 删掉了 —— 留着会让 `readJsonlHealth` 每次对一个不存在的文件白跑一次 `statSync` + 打开失败，那正是读放大的一种。
 
 > 一般性教训：**「读侧遇缺失降级为空」会让「从未实现」看起来像「本来就没有内容」。**
 > 降级是对的（不崩），但必须有一处守卫去证明「这里本该有东西」—— 否则沉默的缺失比崩溃更贵。
+
+### 2.3 读缓存与归档统计缓存 — 进程内派生值，不是账本（第 38 轮）
+
+`readJsonl` 加了一层进程内缓存：一次 `buildState` 实测要读 **56 次文件 / 24.6 MB / 1339 ms** —— `evidence-ledger.jsonl` 5 遍、`gates.jsonl` 4 遍、`pending.jsonl` 3 遍、每个锚点分片 3 遍（`buildState` / `selfAudit` / `renderPinned` 各读一遍）。乘上面板 5 秒轮询：**每分钟 289 MB、每小时 16.9 GB**，屏幕上其实只有一行数字变了；`archiveStats` 每次还把三个归档共 4.9 MB 读进内存再 `split` 成上万行，只为数行数和首尾时间戳（每分钟白读 58 MB）。
+
+| 机制 | 值 | 含义 |
+|---|---|---|
+| `JSONL_CACHE_MAX_BYTES` | 32 MiB | 缓存的是解析后的行，超过预算就不缓存，不许把大账本无限堆在内存里 |
+| 版本戳 | `mtimeMs` 加 `size` | 不用 TTL；外部进程改文件、文件被删都能认出来（磁盘本来没有且缓存本来也空，缓存仍有效，否则新目录每次读都会丢统计） |
+| `invalidateReadCache` | 写出口 2 处 | `writeAtomic` / `appendJsonl` 写完立刻作废，否则「写完读到旧值」 |
+| `readCacheStats` | `hits` / `misses` / `reads` / `evictions` | 只用于守卫与诊断，不写进 `.state` |
+| `readJsonl` 返回值 | 顶层隔离副本 | 调用方改行（例如 `recalllog.js` 的 `rows[i] = {...}`）不许污染下一次读；嵌套对象仍会污染，调用方自己深拷贝 |
+| `archiveStats` | 文本级统计 | 命中 `statsCache` 时不读盘，未命中只数行不 `JSON.parse`；热路径不许用 `readWithArchive` |
+
+这不是「又一份账本」：磁盘上的 `gates.jsonl` / `evidence-ledger.jsonl` 仍是唯一真相，缓存只是同一份数据在**一次构建内**的复用（A-DSH98：一个系统对同一问题只一个答案）。因此：
+
+1. 缓存里没有的新字段、新行，一律以磁盘为准 —— 写路径主动失效、外部改动按版本戳作废。
+2. 跨进程看到的仍是磁盘文件；CLI 是另一个进程，不会因为本进程的缓存而看到不同答案。
+3. 派生值（`gateCount` / `triage` / `kpi` / `archives`）每次仍从同一份行集合现算，只是不再把这份行集合从磁盘读 5 遍。
+
+**失效模式与代价**：进程内存多占 ≤32 MiB；进程重启后缓存自然为空（第一次读会重新读盘，不会读到旧数据）；同一秒内 `mtimeMs` 与 `size` 都不变的外部写入认不出来（本机实测未复现，因为 `appendJsonl` 会改 `size`）；`migrateLegacyFiles` / `readPackFile` / `importAnchorsFile` / `readShard` 这四类整文件读不在热路径上，故意不进缓存。谁在守：`test/read-amplification.test.mjs` 7 个用例（冷读一次 / 热读命中 / 写后立刻读新值 / 外部改动认 / 隔离副本 / 归档统计缓存 / 源码不许退化）。
 
 ---
 

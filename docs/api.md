@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-01T21:49:04.253Z｜文件 22 个｜导出 139 个
+生成时间：2026-12-02T00:02:33.901Z｜文件 22 个｜导出 144 个
 
 ## 速查表（按文件）
 
@@ -29,8 +29,10 @@
 | `lib/core/anchors.js` | `renderAnchorsMarkdown` | `stateRoot` | { count, path } | 是 |
 | `lib/core/anchors.js` | `supersedeAnchor` | `stateRoot, id, resolution = {}` | 数组（变量名 rows） \| { dependents, dependentsCount } |  |
 | `lib/core/anchors.js` | `writeAnchor` | `stateRoot, draft, options = {}` | 调用 associationsFor(stateRoot, draft).confli(…) \| 数组 \| 对象 | 是 |
+| `lib/core/archive.js` | `archiveCacheStats` | `（无）` | { files, hits, misses } |  |
 | `lib/core/archive.js` | `archivePathsFor` | `stateRoot, fileName` | 数组 |  |
-| `lib/core/archive.js` | `archiveStats` | `stateRoot, fileName` | { rows, files, bytes, first, last } |  |
+| `lib/core/archive.js` | `archiveStats` | `stateRoot, fileName` | { files } |  |
+| `lib/core/archive.js` | `clearArchiveStatsCache` | `（无）` | 无 return（可能抛异常或纯副作用） |  |
 | `lib/core/archive.js` | `readArchive` | `stateRoot, fileName` | { rows, files } |  |
 | `lib/core/archive.js` | `readWithArchive` | `stateRoot, fileName` | 变量 ta \| 变量 all |  |
 | `lib/core/catalog.js` | `catalogWriteStats` | `stateRoot` | { writes, pending } |  |
@@ -125,11 +127,14 @@
 | `lib/core/state.js` | `buildState` | `stateRoot, config = {}` | 对象字面量 \| null \| 对象 |  |
 | `lib/core/store.js` | `appendJsonl` | `file, record` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `at` | `stateRoot, ...parts` | 变量 path |  |
+| `lib/core/store.js` | `clearReadCache` | `（无）` | 无 return（可能抛异常或纯副作用） |  |
 | `lib/core/store.js` | `dirSize` | `dir` | { bytes, total, files } |  |
+| `lib/core/store.js` | `invalidateReadCache` | `file` | boolean |  |
 | `lib/core/store.js` | `migrateLegacyFiles` | `stateRoot` | 数组 | 是 |
 | `lib/core/store.js` | `mutateJsonl` | `file, mutate` | 调用 withLockRetry(path.join(path.dirname(fil(…) \| { changed, false, count, skipped, badLines } \| { changed, true, count, skipped, badLines } | 是 |
+| `lib/core/store.js` | `readCacheStats` | `（无）` | 对象字面量 |  |
 | `lib/core/store.js` | `readJson` | `file, fallback` | { value, fallback, corrupt, false } \| { value, corrupt, false } \| { value, fallback, corrupt, true, error } |  |
-| `lib/core/store.js` | `readJsonl` | `file, limit = Infinity` | { rows, skipped, badLines } \| { rows, out, skipped, badLines } |  |
+| `lib/core/store.js` | `readJsonl` | `file, limit = Infinity` | { rows, skipped, badLines } |  |
 | `lib/core/store.js` | `readJsonlHealth` | `stateRoot` | 对象字面量 |  |
 | `lib/core/store.js` | `resolveStateDir` | `{ stateDir, packageRoot }` | 变量 path |  |
 | `lib/core/store.js` | `rewriteJsonl` | `file, rows` | 无 return（可能抛异常或纯副作用） | 是 |

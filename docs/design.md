@@ -871,11 +871,11 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**45** 个，用例合计 **448** 条
+- 测试文件：**46** 个，用例合计 **455** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**48** 步
+- `npm run verify` 链：**49** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**139** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**144** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -933,6 +933,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 46. `node --test test/ledger-compat.test.mjs`
 47. `node --test test/archive-reachability.test.mjs`
 48. `node --test test/catalog-hygiene.test.mjs`
+49. `node --test test/read-amplification.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1318,6 +1319,22 @@ bench（`work/tmp/bench-37b.mjs`，真实函数 + 真实 46 KB 文件 + 临时 s
   （`test/cli.test.mjs`、`test/scenarios/s2-one-failure.mjs`，后者原本直接报 `ENOENT: tools.json 不存在`）。
 - `ignoredSamples` 只留最近 3 条 ⇒ 想知道「第 4 次非法名字长什么样」得靠 `ignoredCount` 知道发生过，读不到原文。
 - 名字白名单按**形状**判定，不判定工具是否存在 —— 所以它拦不掉「形状合法但根本不是工具」的调用（那要靠调用统计与判级）。
+
+### 2.22 第 38 轮：面板 5 秒轮询会不会把大账本反复读进内存
+
+**取证**（2026-12-02 实测）：一次 `buildState` 读 **56 次文件 / 24.6 MB / 1339 ms** —— `evidence-ledger.jsonl` 被读 5 遍、`gates.jsonl` 4 遍、`pending.jsonl` 3 遍、每个锚点分片 3 遍（`buildState` / `selfAudit` / `renderPinned`）；`archiveStats` 每次把三个归档共 4.9 MB 读进内存再 `split`，只为了数行数和首尾时间戳。乘 5 秒轮询 = **每分钟 289 MB、每小时 16.9 GB**，另加每分钟 58 MB 归档白读。第 37 轮只修了**写放大**（`tools.json` 每次观测全量重写），读侧这一半当时没动。
+
+**两条真缺陷**：① `readJsonl` 没有缓存，同一份账本在同一轮里被多个消费者各读各的 —— 这不是「文件大」，是「一次渲染里重复读同一份数据」；② `archiveStats` 没有缓存且做的是文本级统计，却每次全量读 4.9 MB 归档。两者都不会报错，只会让面板越用越慢，且越慢越像「插件在干活」。
+
+**改法**（`lib/core/store.js` / `lib/core/archive.js`）：`readJsonl` 加进程内 Map 缓存，版本戳用 `mtimeMs` + `size` 而不是 TTL（跨进程改动也认，5 秒之间能命中）；`writeAtomic` / `appendJsonl` 写完主动 `invalidateReadCache`；命中时返回顶层隔离副本（`recalllog.js` 的 `rows[i] = {...}` 会改行）；`JSONL_CACHE_MAX_BYTES = 32 MiB` 兜底。`archiveStats` 加 `statsCache`，键是 `stateRoot + "::" + fileName` 加各归档文件版本戳，未命中只做文本级统计、不 `JSON.parse`。全部热路径模块（`state.js` / `selfaudit.js` / `recalllog.js` / `catalog.js` / `gate.js` / `economics.js` / `report.js` / `driver.js` / `anchors.js`）只许走 `readJsonl`，不许自己开 `fs.readFileSync`。派生值仍然每次从同一份行集合现算 —— 只是这份行集合不再从磁盘读 5 遍，不违反 A-DSH98「一个系统对同一问题只一个答案」。
+
+**守卫**（`test/read-amplification.test.mjs`，7 个用例）：连续两次 `buildState` 第二次磁盘读次数增量为 0；25 次读同一账本只有 1 次磁盘读；写后立刻读到新值；外部进程改文件 + 推进 mtime 后认出；缓存返回隔离副本；归档统计缓存命中与失效；源码守卫钉住「写路径必须 invalidate」「整文件读只许落在已知函数里」「热路径模块不许自己读盘」「`readJsonl` 命中分支不许被拆」「`archiveStats` 不许逐行 `JSON.parse`」。
+
+**守卫有效性自检**：第 7 条最初写成「`lib/core` 下整文件读点 ≤6」，第一次跑就误报 7 > 6 —— 因为 `migrateLegacyFiles`（一次性旧文件名合并）、`readPackFile` / `importAnchorsFile`（离线导入）、`readShard`（Markdown 分片）本来就该整文件读。改成按**函数归属白名单** + 热路径模块黑名单后 7/7 通过。这条本身也是一次「守卫不能靠拍脑袋阈值」的实证：拍脑袋的阈值只会把守卫变成下一次重构的绊脚石。
+
+**怎么测的**：`node --test test/read-amplification.test.mjs` 7/7 通过；改完后 `npm run verify` 49 步全绿。冷读仍会发生一次，热读命中时 `readCacheStats().reads` 不涨。
+
+**失效模式与代价**：进程内多占 ≤32 MiB；进程重启后缓存自然为空（不会读到旧数据）；同一秒内 `mtimeMs` 与 `size` 都不变的外部写入认不出来；嵌套对象改动仍会污染缓存（只保证顶层隔离副本）；`readWithArchive` 会合并上万行归档，热路径上不许用。`LAYOUT.traps` 这个从未存在的声明也在本轮删掉了 —— 留着会让 `readJsonlHealth` 每次对一个不存在的文件白跑一次 `statSync` 和打开失败，那正是另一种读放大。
 
 ---
 

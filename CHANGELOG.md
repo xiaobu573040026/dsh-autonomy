@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.50] — 2026-12-02
+
+- 第38轮：面板轮询读放大治理（readJsonl 进程内缓存 mtime+size 版本戳，buildState 连续两次第二次零磁盘读）、archiveStats 文本级统计缓存、LAYOUT.traps 幽灵声明删除；新增守卫 test/read-amplification.test.mjs 7 条；verify 49 步/46 文件/455 用例/144 导出
+
 ## [0.3.49] — 2026-12-01
 
 - 第37轮：工具观测账本有界化（内存真源+写盘节流，16.461ms→0.897ms）、工具名白名单拦下 613 字符假工具名、kb 陷阱段改读锚点分片（traps.jsonl 幽灵账本拆除）
