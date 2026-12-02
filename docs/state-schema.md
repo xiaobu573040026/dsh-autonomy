@@ -215,12 +215,12 @@
 
 | 机制 | 值 | 含义 |
 |---|---|---|
-| `JSONL_CACHE_MAX_BYTES` | 32 MiB | 缓存的是解析后的行，超过预算就不缓存，不许把大账本无限堆在内存里 |
-| 版本戳 | `mtimeMs` 加 `size` | 不用 TTL；外部进程改文件、文件被删都能认出来（磁盘本来没有且缓存本来也空，缓存仍有效，否则新目录每次读都会丢统计） |
-| `invalidateReadCache` | 写出口 2 处 | `writeAtomic` / `appendJsonl` 写完立刻作废，否则「写完读到旧值」 |
-| `readCacheStats` | `hits` / `misses` / `reads` / `evictions` | 只用于守卫与诊断，不写进 `.state` |
+| `JSONL_CACHE_MAX_BYTES` | 32 MiB | 缓存的是解析后的行；第 39 轮起满了按 LRU 驱逐，不再「先来先占」 |
+| 版本戳 | `mtimeMs` 加 `size` 加 `ctimeMs` 加 `ino` | 第 39 轮加固：`mtime` 被外部工具固定时同尺寸改写仍要靠 `ctimeMs` / `ino` 认出来；不用 TTL，外部进程改文件、文件被删都能认出来（磁盘本来没有且缓存本来也空，缓存仍有效，否则新目录每次读都会丢统计） |
+| `invalidateReadCache` | 写出口 3 处 | `writeAtomic` / `appendJsonl` / `migrateLegacyFiles` 写完立刻作废，否则「写完读到旧值」 |
+| `readCacheStats` | `hits` / `misses` / `reads` / `evictions` / `oversized` | 只用于守卫与诊断，不写进 `.state`；`oversized` 是单文件超 1/4 预算、故意不进常驻缓存的次数 |
 | `readJsonl` 返回值 | 顶层隔离副本 | 调用方改行（例如 `recalllog.js` 的 `rows[i] = {...}`）不许污染下一次读；嵌套对象仍会污染，调用方自己深拷贝 |
-| `archiveStats` | 文本级统计 | 命中 `statsCache` 时不读盘，未命中只数行不 `JSON.parse`；热路径不许用 `readWithArchive` |
+| `archiveStats` | 文本级统计 | 命中 `statsCache` 时不读盘，未命中只数行不 `JSON.parse`；版本戳与 `store.js` 同款加固；热路径不许用 `readWithArchive` |
 
 这不是「又一份账本」：磁盘上的 `gates.jsonl` / `evidence-ledger.jsonl` 仍是唯一真相，缓存只是同一份数据在**一次构建内**的复用（A-DSH98：一个系统对同一问题只一个答案）。因此：
 
@@ -228,7 +228,29 @@
 2. 跨进程看到的仍是磁盘文件；CLI 是另一个进程，不会因为本进程的缓存而看到不同答案。
 3. 派生值（`gateCount` / `triage` / `kpi` / `archives`）每次仍从同一份行集合现算，只是不再把这份行集合从磁盘读 5 遍。
 
-**失效模式与代价**：进程内存多占 ≤32 MiB；进程重启后缓存自然为空（第一次读会重新读盘，不会读到旧数据）；同一秒内 `mtimeMs` 与 `size` 都不变的外部写入认不出来（本机实测未复现，因为 `appendJsonl` 会改 `size`）；`migrateLegacyFiles` / `readPackFile` / `importAnchorsFile` / `readShard` 这四类整文件读不在热路径上，故意不进缓存。谁在守：`test/read-amplification.test.mjs` 7 个用例（冷读一次 / 热读命中 / 写后立刻读新值 / 外部改动认 / 隔离副本 / 归档统计缓存 / 源码不许退化）。
+**失效模式与代价**：进程内存多占 ≤32 MiB；进程重启后缓存自然为空（第一次读会重新读盘，不会读到旧数据）；`mtime` 被外部工具固定、时间戳精度被截断的同尺寸改写，第 38 轮会认不出来（第 39 轮已用 `ctimeMs` + `ino` 修掉，见 §2.4）；嵌套对象改动仍会污染缓存；工作集真的大于 32 MiB 时 LRU 仍会抖动，那是容量不足不是缓存 bug；单文件超过 8 MiB 故意不进常驻缓存（记为 `oversized`），避免大归档片把小账本饿死；`migrateLegacyFiles` / `readPackFile` / `importAnchorsFile` / `readShard` 这四类整文件读不在热路径上，故意不进缓存。谁在守：`test/read-amplification.test.mjs` 7 个用例（冷读一次 / 热读命中 / 写后立刻读新值 / 外部改动认 / 隔离副本 / 归档统计缓存 / 源码不许退化）与 `test/read-staleness.test.mjs` 8 个用例（§2.4）。
+
+### 2.4 陈旧读与并发边界 — 版本戳不是内容摘要（第 39 轮）
+
+第 38 轮的缓存引入了三个没有证伪过的假设：`版本戳没变 ⇒ 内容没变`、`缓存满了大不了不收新的`、`写出口只有两个`。`work/tmp/audit-39.mjs` 与 `work/tmp/audit-39b.mjs` 用真实文件把它们逐条打掉：
+
+| 假设 | 实测原始结果 | 结论 |
+|---|---|---|
+| `mtimeMs` + `size` 够用 | `audit-39b.mjs`：`fs.utimesSync` 把 mtime 固定到整数毫秒 `1796171995000`，再写一份**同样 8 字节**、`{"v":1}` → `{"v":2}` 的文件；`sameStamp_old:true`、`firstReadV=1`、`secondReadV=1`、`stale:true`、`stats.after={reads:1,hits:1}` | **已证伪**。备份还原、外部工具保留时间戳、文件系统时间精度截断都会这样 |
+| 缓存满了不收新的没关系 | `audit-39.mjs` c1：四个 9 MiB 文件，前三个占满 32 MiB 后第四个永远进不来；第一遍 `reads=4`，第二遍 `readsSecondPass=1`，第三遍 `readsThirdPass=1` —— 每轮重读 9 MB | **已证伪**。先来先占 = 后来者饥饿，小账本也会被挤在门外 |
+| 写出口只有 `writeAtomic` / `appendJsonl` | `audit-39.mjs` b1：`migrateLegacyFiles` 直接 `renameSync` / `appendFileSync` / `rmSync` 账本，`callsInvalidate:false`、`delegatesToWriteAtomic:false` | **已证伪**。它在 `lib/index.js:239` / `:306` 启动时跑，之后同进程内读到的是迁移前缓存 |
+| 面板 5 秒轮询 + 后台 2 秒 `stateTicker` 会同时 miss 各读一遍 | `audit-39.mjs` d：交错读 A/B/A/B/A/B，`readsAdded=2`、`hitsAdded=4` | **无关**。`readJsonl` 全程同步 `readFileSync`，Node 单线程不存在两条路径同时 miss；守卫钉住不许换成异步 `readFile` |
+
+| 修法 | 落在哪里 | 谁在守 |
+|---|---|---|
+| 版本戳改成 `mtimeMs:size:ctimeMs:ino`（同一路径改写 `ctimeMs` 必变，rename 换 `ino` 必变，stat 仍是 O(1)） | `lib/core/store.js` 的 `fileStamp`、`lib/core/archive.js` 的 `stampOf` | 同戳改写必须读到新值（两个用例分别钉 store 与 archive） |
+| 缓存满按 LRU 驱逐（`evictFor`，命中挪到 Map 末尾）；单文件超 `JSONL_CACHE_MAX_SINGLE_BYTES`（8 MiB）不进常驻缓存，记 `oversized` | `lib/core/store.js` 的 `readJsonl` | 5 × 7 MiB 触发驱逐后小账本仍命中；9 MiB 文件不占坑 |
+| 迁移两个分支都 `invalidateReadCache(prevPath)` / `(nextPath)` | `lib/core/store.js` 的 `migrateLegacyFiles` | 两份并存合并后读到旧文件独有行 + 旧名不留幽灵缓存；rename 分支同样钉 |
+| 写出口集合钉成 `writeAtomic` / `appendJsonl` / `migrateLegacyFiles`，新写路径没补失效就红 | `test/read-staleness.test.mjs` 源码守卫 | 按函数归属扫 `fs.writeFileSync` / `appendFileSync` / `renameSync`，不许漏 |
+
+这不是「又一份账本」：缓存里始终只是解析后的字节，任何结论仍从磁盘那份行集合现算（A-DSH25 / A-DSH98）。第 39 轮只是把「版本戳相同」从「内容相同」的**信念**降级成「`mtimeMs` + `size` + `ctimeMs` + `ino` 都相同」的**可证伪代理**：证不了就宁可多读一次，也不拿旧答案糊弄面板。
+
+**仍存在的失效模式**（不假装修完）：同一路径上若 `ctimeMs` 也被外部工具伪造且 `ino` 复用，版本戳仍可能撞；`oversized` 文件每次都读盘（9 MiB 归档片是有意的取舍）；工作集真超 32 MiB 时 LRU 抖动会让一次 `buildState` 内重复读盘 —— 那时该调大预算或把归档拆片，而不是把缓存改成「缓存结论」。
 
 ---
 

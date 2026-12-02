@@ -871,9 +871,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**46** 个，用例合计 **455** 条
+- 测试文件：**47** 个，用例合计 **463** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**49** 步
+- `npm run verify` 链：**50** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**144** 个（由 `bin/api-report.mjs` 生成）
 
@@ -934,6 +934,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 47. `node --test test/archive-reachability.test.mjs`
 48. `node --test test/catalog-hygiene.test.mjs`
 49. `node --test test/read-amplification.test.mjs`
+50. `node --test test/read-staleness.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1334,7 +1335,28 @@ bench（`work/tmp/bench-37b.mjs`，真实函数 + 真实 46 KB 文件 + 临时 s
 
 **怎么测的**：`node --test test/read-amplification.test.mjs` 7/7 通过；改完后 `npm run verify` 49 步全绿。冷读仍会发生一次，热读命中时 `readCacheStats().reads` 不涨。
 
-**失效模式与代价**：进程内多占 ≤32 MiB；进程重启后缓存自然为空（不会读到旧数据）；同一秒内 `mtimeMs` 与 `size` 都不变的外部写入认不出来；嵌套对象改动仍会污染缓存（只保证顶层隔离副本）；`readWithArchive` 会合并上万行归档，热路径上不许用。`LAYOUT.traps` 这个从未存在的声明也在本轮删掉了 —— 留着会让 `readJsonlHealth` 每次对一个不存在的文件白跑一次 `statSync` 和打开失败，那正是另一种读放大。
+**失效模式与代价**：进程内多占 ≤32 MiB；进程重启后缓存自然为空（不会读到旧数据）；「同一秒内 `mtimeMs` 与 `size` 都不变的外部写入认不出来」这条在第 39 轮被真实文件实测打脸并修掉（见 §2.23）；嵌套对象改动仍会污染缓存（只保证顶层隔离副本）；`readWithArchive` 会合并上万行归档，热路径上不许用。`LAYOUT.traps` 这个从未存在的声明也在本轮删掉了 —— 留着会让 `readJsonlHealth` 每次对一个不存在的文件白跑一次 `statSync` 和打开失败，那正是另一种读放大。
+
+### 2.23 第 39 轮：缓存会不会把「旧答案」当成新答案
+
+**取证**（`work/tmp/audit-39.mjs` / `work/tmp/audit-39b.mjs`，都用真实文件，不靠推理）：第 38 轮留下三个没被证伪过的假设 —— `版本戳没变 ⇒ 内容没变`、`缓存满了大不了不收新的`、`写出口只有两个`。
+
+- `audit-39b.mjs` 把 mtime 用 `fs.utimesSync` 固定到整数毫秒 `1796171995000`，再写一份**同样 8 字节**、`{"v":1}` → `{"v":2}` 的文件：`sameStamp_old:true`，但 `firstReadV=1` / `secondReadV=1` / `stale:true` / `stats.after={reads:1,hits:1}` —— 缓存命中，面板拿到旧值。加 `ctimeMs` 与 `ino` 后 `sameStamp_withCtimeIno:false`。备份还原、外部工具保留时间戳、文件系统时间精度截断都会造成这种写入。
+- `audit-39.mjs` c1：四个 9 MiB 文件，前三个占满 32 MiB 后第四个永远进不来；`readsSecondPass=1` / `readsThirdPass=1`，每轮重读 9 MB —— 「超上限不收新的」等于后来者饥饿，小账本也会被挤在门外。
+- `audit-39.mjs` b1：`migrateLegacyFiles` 直接 `renameSync` / `appendFileSync` / `rmSync` 账本，`callsInvalidate:false` / `delegatesToWriteAtomic:false`；它在 `lib/index.js:239` / `:306` 启动时跑，之后同进程内读到的是迁移前缓存。
+- `audit-39.mjs` d：面板 5 秒轮询 + 后台 2 秒 `stateTicker` 交错读 A/B/A/B/A/B，`readsAdded=2` / `hitsAdded=4` —— **无关**，因为 `readJsonl` 全程同步 `readFileSync`，Node 单线程不存在两条路径同时 miss。把它记下来是为了别在下一轮把同步读改成异步 `readFile` 时悄悄引入真并发。
+
+**五条真缺陷**：① `fileStamp` 的 `mtimeMs:size` 不是内容摘要；② `archive.js` 的 `stampOf` 同款漏洞，且注释明确写「不需要写路径主动来清」；③ 迁移写出口漏 `invalidateReadCache`；④ 缓存预算先来先占、无驱逐；⑤ `store.js` 原注释「Node 在 Windows 上的 `mtimeMs` 是 double，两次写入撞在同一刻几乎不可能」与 §2.22 的失效模式一起把「没复现」写成了「不会发生」。
+
+**改法**（`lib/core/store.js` / `lib/core/archive.js`）：两个版本戳都改成 `mtimeMs:size:ctimeMs:ino`（同一路径改写 `ctimeMs` 必变，rename 换 `ino` 必变，`statSync` 仍是 O(1)，不额外读内容）；`readJsonl` 命中时把条目挪到 Map 末尾实现 LRU，满了用 `evictFor(bytes)` 按插入顺序淘汰；单文件超 `JSONL_CACHE_MAX_SINGLE_BYTES`（32 MiB 的 1/4 = 8 MiB）故意不进常驻缓存并记 `oversized`，避免 9 MiB 归档片把小账本饿死；`migrateLegacyFiles` 的 rename 分支与两份并存合并分支都补 `invalidateReadCache(prevPath)` / `(nextPath)`；`readCacheStats()` 多报一个 `oversized`。派生值仍每次从磁盘那份行集合现算 —— 缓存的是字节不是结论，不违反 A-DSH25 / A-DSH98。
+
+**守卫**（`test/read-staleness.test.mjs`，8 个用例）：同 mtime + 同尺寸改写必须读到新值；`archiveStats` 同款加固；迁移两份并存合并后读到旧文件独有行、旧名不留幽灵缓存；rename 分支旧名失效、新名可读；5 × 7 MiB > 32 MiB 触发驱逐后小账本仍命中且 `evictions>=1`；9 MiB 文件记 `oversized` 且小账本仍命中；交错读 `readsAdded=2` / `hitsAdded=4` 且 `readJsonl` 不许出现异步 `readFile`；源码守卫按函数归属扫 `fs.writeFileSync` / `appendFileSync` / `renameSync`，写出口集合必须恰好是 `writeAtomic` / `appendJsonl` / `migrateLegacyFiles`，三者函数体内都必须有 `invalidateReadCache`，两个 `fileStamp` / `stampOf` 都必须含 `ctimeMs` 与 `ino`。
+
+**守卫有效性自检**：第 2 条最初写成 `assert.equal(after.mtimeMs, first ? fs.statSync(archive).mtimeMs : -1)` —— 这是一条**恒真断言**（拿同一个文件刚读出的 mtime 跟自己比），守卫自己都不会红。改成先存 `const before = fs.statSync(archive)`，再断言 `after.mtimeMs === before.mtimeMs` / `after.size === before.size` / `after.ctimeMs !== before.ctimeMs || after.ino !== before.ino` 后 8/8 通过。第 38 轮的教训是「别用拍脑袋阈值」，这一轮的教训是「恒真断言也是假守卫」：两次都是守卫在改坏代码后不会红，比没有守卫更危险。
+
+**怎么测的**：`node --test test/read-staleness.test.mjs` 8/8（`NEW2_EXIT=0`，24.0675 / 31.7054 / 19.2731 / 19.3442 / 456.664 / 175.3083 / 11.2698 / 3.4663 ms）；旧守卫 `node --test test/read-amplification.test.mjs` 仍 7/7（`EXISTING_EXIT=0`）；`node bin/api-report.mjs --check` 仍是 144 个导出（本轮没有新增 export）；`npm run verify` 50 步全绿。
+
+**失效模式与代价**（不假装修完）：同一路径上若 `ctimeMs` 也被外部工具伪造且 `ino` 复用，版本戳仍可能撞 —— 那时该用内容哈希或写序号，而不是继续加字段；`oversized` 文件每次都读盘（9 MiB 归档片是有意的取舍）；工作集真超 32 MiB 时 LRU 抖动会让一次 `buildState` 内重复读盘，该调大预算或把归档拆片；`readJsonl` 保持同步读，不许为了「并发更快」改成异步（守卫第 7 条钉住）；跨进程看到的仍是磁盘，CLI 不会被本进程缓存骗到。
 
 ---
 

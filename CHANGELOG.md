@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.51] — 2026-12-02
+
+- 第39轮：读缓存陈旧读治理（版本戳补 ctimeMs/ino，同 mtime 同尺寸改写不再返回旧值）、archiveStats 同款加固、migrateLegacyFiles 写出口补失效、32MiB 缓存改 LRU 驱逐且超大单文件记 oversized；新增守卫 test/read-staleness.test.mjs 8 条；verify 50 步/47 文件/463 用例/144 导出
+
 ## [0.3.50] — 2026-12-02
 
 - 第38轮：面板轮询读放大治理（readJsonl 进程内缓存 mtime+size 版本戳，buildState 连续两次第二次零磁盘读）、archiveStats 文本级统计缓存、LAYOUT.traps 幽灵声明删除；新增守卫 test/read-amplification.test.mjs 7 条；verify 49 步/46 文件/455 用例/144 导出

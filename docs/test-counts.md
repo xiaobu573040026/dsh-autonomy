@@ -3,9 +3,9 @@
 这份表是 `node bin/count-tests.mjs --fix` 生成的。
 手改会在下一次生成时被覆盖；数字过期请改脚本的统计口径，或改测试本身。
 
-- 测试文件：**46** 个，用例合计 **455** 条
+- 测试文件：**47** 个，用例合计 **463** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**49** 步
+- `npm run verify` 链：**50** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**144** 个（由 `bin/api-report.mjs` 生成）
 
@@ -44,6 +44,7 @@
 | `test/panel-theme.test.mjs` | 4 | 静态 |
 | `test/pinned.test.mjs` | 6 | 静态 |
 | `test/read-amplification.test.mjs` | 7 | 静态 |
+| `test/read-staleness.test.mjs` | 8 | 静态 |
 | `test/recall-quality.test.mjs` | 8 | 静态 |
 | `test/recalllog.test.mjs` | 7 | 静态 |
 | `test/redact.test.mjs` | 9 | 静态 |
@@ -60,7 +61,7 @@
 | `test/triage.test.mjs` | 17 | 静态 |
 | `test/uptime.test.mjs` | 7 | 静态 |
 | `test/verify-coverage.test.mjs` | 6 | 静态 |
-| **合计（不含场景脚本）** | **455** | |
+| **合计（不含场景脚本）** | **463** | |
 
 | 场景脚本 | 实跑断言数 |
 | --- | --- |
