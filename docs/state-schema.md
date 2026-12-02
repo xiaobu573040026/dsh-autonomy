@@ -280,6 +280,15 @@
 
 修法：局部读失败带上下文抛出；`buildState` 返回 `cacheHealth`；`readState` 用状态目录指纹阻止陈旧成功快照复用，且错误快照不进 TTL；HTML 面板在 HTTP 失败时清空旧 DOM，200 带 `error` 时仍按 A-DSH82 只渲染当前残缺 body 能读到的部分；React 页脚、HTML 面板与 CLI 人读输出都显示缓存健康度。守卫是 `test/error-freshness.test.mjs`，它钉住「失败冒泡、错误不复用、恢复立刻可见、六张卡不留旧数字、cacheHealth 四处可见」。
 
+## 2.7 只读状态快照与运行态版本（第 42 轮，2026-12-03）
+
+`work/tmp/audit-42.mjs` 原始结果：`buildStateOk=true`，但 `PINNED.md` 从 `16 B / seed` 变成 `91 B / # 不许压缩的约束`；真宿主 `/state` 等待 3 秒强制重算后，`.state/kb/PINNED.md` 的 `mtimeMs` 从 `1796228019243.929` 变成 `1796228022298.8975`。因此 `/state`、`status --json` 与面板轮询这些只读入口都在写盘。
+
+修法：`lib/core/state.js` 的 `pinned` 改 `renderPinned(stateRoot, { persist: false })`；状态快照不写 `PINNED.md`，也不写 kpi / 锁文件。`PINNED.md` 只在人跑 `pinned`、pre-step 注入等明确刷新点时更新。
+
+版本一致性：live reload 后 `/state` 已带 `cacheHealth`，但 `/panel` 仍是 `<h1>小智控制台<small>v0.3.45</small></h1>`；源包 `package.json.version=0.3.45`、发布副本 `0.3.53`。发布脚本 bump 后同步 junction 源包版本，避免真宿主读旧号。
+
+守卫：`test/runtime-readonly.test.mjs` 钉状态目录树三次 buildState 不变、`state.js` 不退回默认 `renderPinned`、`release.mjs` 有 `syncSourcePackageVersion(version);` 且能比对源包/发布副本版本；`test/release-script.test.mjs` 钉发布脚本结构与日志。
 ---
 
 ## 3. anchors/ — 锚点分片

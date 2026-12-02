@@ -68,6 +68,26 @@ const today = new Date().toISOString().slice(0, 10);
 
 const log = (...a) => console.log("•", ...a);
 
+// junction 真宿主读的是 work/dsh-autonomy/package.json；发布副本 bump 后不同步会显示旧版本号。
+function sourcePackagePath() {
+  const publishedCopy = path.resolve(ROOT, "..", "..", "dsh-autonomy", "package.json");
+  if (fs.existsSync(publishedCopy)) return publishedCopy;
+  const sourceCopy = path.join(ROOT, "package.json");
+  return fs.existsSync(sourceCopy) ? sourceCopy : "";
+}
+
+function syncSourcePackageVersion(v) {
+  const sourcePkgPath = sourcePackagePath();
+  if (!sourcePkgPath) return false;
+  const sourcePkg = JSON.parse(fs.readFileSync(sourcePkgPath, "utf8"));
+  if (sourcePkg.version === v) return false;
+  sourcePkg.version = v;
+  const localNl = String.fromCharCode(10);
+  fs.writeFileSync(sourcePkgPath, JSON.stringify(sourcePkg, null, 2) + localNl, "utf8");
+  log("源包版本 → " + v + "（junction 真宿主不显示旧号）");
+  return true;
+}
+
 function run(cmd, args, opts = {}) {
   return execFileSync(cmd, args, {
     cwd: ROOT,
@@ -136,6 +156,7 @@ if (dryRun) {
 }
 pkg.version = version;
 fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
+syncSourcePackageVersion(version);
 log(`version → ${version}`);
 
 // ── 3. CHANGELOG ───────────────────────────────────────────────────────────

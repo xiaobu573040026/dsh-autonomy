@@ -119,3 +119,11 @@ test("发布失败不许被读成成功：deferred 与远端自证还在", { ski
   assert.ok(src.includes("deferred.push"), "缺 deferred 记账");
   assert.ok(src.includes("ls-remote"), "缺远端自证");
 });
+
+test("发布后必须同步源包版本：junction 真宿主不显示旧号（第 42 轮）", { skip }, () => {
+  const src = fs.readFileSync(RELEASE, "utf8");
+  assert.ok(src.includes("function sourcePackagePath"), "发布脚本缺 sourcePackagePath()");
+  assert.ok(src.includes("function syncSourcePackageVersion"), "发布脚本缺 syncSourcePackageVersion()");
+  assert.ok(src.includes("syncSourcePackageVersion(version);"), "发布后没有调用源包版本同步");
+  assert.ok(src.includes("源包版本"), "发布脚本没有把源包版本同步写进日志/证据");
+});

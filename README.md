@@ -183,7 +183,7 @@ node bin/autonomy.mjs archive [gates|evidenceLedger|pending|all] [all]
 > **`--json` 支持哪些命令**（第 29 轮实测 + 守卫 `test/cli-json.test.mjs`）：只读命令全部支持 —— status / anchors / pending / uptime / report / audit / selfaudit / review / triage / tools / kpi / kb / pinned / panel / dir。写操作与需要子命令的（resolve / mark-evidence / import / export / pack）不提供 `--json`，它们的结果直接是人读文本。
 > 以前帮助里只写「--json 机器可读输出」，实测 19 个命令里有 9 个不给 JSON —— 承诺存在却不兑现，比没有承诺更坏：脚本作者按帮助写 `kpi --json`，拿到的是一句中文句子，只能去解析句子或当成静默失败。
 
-> **`kb` 与 `pinned` 名义只读，实际会刷新 `kb/PINNED.md`**（那是给压缩器读的缓存文件）。脚本用 `--json` 取数时**不会写盘**（`persist:false`）；人跑命令时才刷新。
+> **人跑 `kb` / `pinned` 命令会刷新 `kb/PINNED.md`**（那是给压缩器读的缓存文件）；`status --json`、HTTP `/state`、HTML/React 面板等状态快照走 `buildState(persist:false)`，**只读不写盘**。发布脚本会把 junction 源包版本同步到发布版本，避免真宿主显示旧版本号。
 
 `--state` 不给时走与插件**完全相同**的解析路径（`config.stateDir` → `DSH_AUTONOMY_STATE` → 包内 `.state/`），所以 CLI 与插件看到的永远是同一份数据。
 
@@ -274,7 +274,7 @@ node bin/autonomy.mjs status --json > ..\tmp\status.json       # 错：PowerShel
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 52 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 53 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）

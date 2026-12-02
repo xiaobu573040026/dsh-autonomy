@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.54] — 2026-12-02
+
+- 第42轮：只读状态快照不再写 PINNED.md；发布同步源包版本；真宿主显示发布号
+
 ## [0.3.53] — 2026-12-02
 
 - 第41轮：错误传播与面板新鲜度；错误快照不进TTL；面板失败清旧数据；缓存健康度露出

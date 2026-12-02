@@ -871,9 +871,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**49** 个，用例合计 **477** 条
+- 测试文件：**50** 个，用例合计 **481** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**52** 步
+- `npm run verify` 链：**53** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**144** 个（由 `bin/api-report.mjs` 生成）
 
@@ -937,6 +937,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 50. `node --test test/read-staleness.test.mjs`
 51. `node --test test/write-concurrency.test.mjs`
 52. `node --test test/error-freshness.test.mjs`
+53. `node --test test/runtime-readonly.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1388,6 +1389,15 @@ bench（`work/tmp/bench-37b.mjs`，真实函数 + 真实 46 KB 文件 + 临时 s
 
 设计取舍：不推翻 A-DSH82 —— 服务端 200 带 `error` 时仍显示当前残缺 body 能读到的部分；补上边界是「能读到的部分不是上一次成功数据」。`stateFingerprint` 只做廉价 stat/readdir，不解析账本、不写盘；它是 TTL 复用的安全阀，不是第二份真相。`cacheHealth` 由 `buildState` 统一发出，React、HTML 面板、CLI 只是排版不同，不另算数字（A-DSH25 / A-DSH98）。覆盖守卫 `test/error-freshness.test.mjs` 接入 verify 链，防止任何一处回退到「— 看起来很干净」。
 
+### 2.26 只读入口与运行态版本同步（第 42 轮）
+
+`work/tmp/audit-42.mjs` 在 live reload 后实测：`/state` 强制过期重算会把 `.state/kb/PINNED.md` 的 mtime 从 `1796228019243.929` 改到 `1796228022298.8975`，直接 buildState 也把 16 B 的 seed 文件改写成 91 B 的约束清单；根因是 `buildState` 仍调用默认 `renderPinned(stateRoot)`，而 `persist` 默认 true。这个副作用让每 5 秒轮询都写状态目录，违反 A-DSH99 和 `state.js` 自己的纯读注释。
+
+改法：`buildState` 改 `renderPinned(stateRoot, { persist: false })`；pre-step、`pinned` 命令等显式刷新路径仍保留写盘；`report.js` 的旧注释同步改掉。守卫 `test/runtime-readonly.test.mjs` 直接比状态目录树快照（含内容、mtime、ctime、ino），连跑三次 `buildState` 不许变一个字节。
+
+同轮还发现 junction 真宿主 `/panel` 显示 `v0.3.45`，而发布副本已是 `0.3.53`：profile 的 `node_modules/dsh-autonomy` 指向 `work/dsh-autonomy`，`readVersion()` 读的是源包 `package.json`。改法是发布脚本 bump 后调用 `syncSourcePackageVersion(version)` 同步源包版本，并用发布脚本守卫钉住函数/调用/日志；`runtime-readonly.test.mjs` 在找得到发布副本时比对两边版本一致。
+
+失效模式：`persist:false` 只管状态快照；显式 `pinned` / pre-step 仍会写 `PINNED.md`，这是压缩器缓存的合法刷新点。源包版本同步只在项目内可解析到 `work/dsh-autonomy/package.json` 时生效；独立 zip 里没有 junction 源包，版本由包内 `package.json` 自己决定。
 ---
 
 ### 覆盖守卫（verify-coverage，2026-11-30）
