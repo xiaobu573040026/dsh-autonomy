@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.59] — 2026-12-03
+
+- 第 46 轮收尾：ticker 清理后不许被下次请求复活（startStateTicker 判 disposed），新增行为守卫 test/ticker-lifecycle.test.mjs 与变异体 ticker-resurrect（MKR 11/11）；补 state-schema 的 sampleBound 字段；verify 62 步 / 59 文件 / 526 用例
+
 ## [0.3.58] — 2026-12-03
 
 - 第 46 轮：action 白名单与 schema 同源派生（refs/supersede 不再不可达）、writeAtomic 补 fsync 与落盘字节校验、catalog 版本戳换四元组、ticker 清理、否定性断言 3/n 置信上界、merge 追加去重、工具耗时与中位耗时列；新增变异测试套件（MKR 10/10，含嵌套通道自检）

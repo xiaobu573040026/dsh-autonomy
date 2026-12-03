@@ -336,6 +336,7 @@ profile 里的 `dsh-autonomy` 是指向该目录的 junction，真宿主 `/panel
 | `evidence` | string | 可核查证据 |
 | `samples` | string[] | 否定性断言必须附的样本 |
 | `negativeClaim` | boolean | 该锚点是否是一条否定性断言 |
+| `sampleBound` | object \| null | 否定性断言的证据强度：`{n, upperBound, strong}`，`upperBound = 3/n`（Rule of three 的 95% 上界）。`n=3 → 1.0` 等于空检验，`n=6 → 0.5`，`n=15 → 0.2`。只有否定性断言才写，其它一律 `null` |
 | `missingSamples` | string[] | 还欠哪些样本 |
 | `conflicts` | string[] | 与之冲突的锚点 id |
 | `pinned` | boolean | 是否「不许压缩」 |

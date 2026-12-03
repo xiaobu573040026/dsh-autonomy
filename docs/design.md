@@ -871,9 +871,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**58** 个，用例合计 **525** 条
+- 测试文件：**59** 个，用例合计 **526** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**61** 步
+- `npm run verify` 链：**62** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**149** 个（由 `bin/api-report.mjs` 生成）
 
@@ -946,6 +946,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 59. `node --test test/merge-semantics.test.mjs`
 60. `node --test test/tool-duration.test.mjs`
 61. `node --test test/guard-vacuity.test.mjs`
+62. `node --test test/ticker-lifecycle.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1459,6 +1460,14 @@ bench（`work/tmp/bench-37b.mjs`，真实函数 + 真实 46 KB 文件 + 临时 s
 **④ 泄漏的计时器（P1）。** `startStateTicker()` 里的 `setTimeout` 及其自续全文件零 `clearTimeout` —— 插件重载后
 旧闭包带旧 `stateRoot` 每 2 秒继续聚合写盘。包进 `wctx.effect` 并在 boot/tick 首行查 `stateTickerDisposed`。
 这是 Cordis「注册即清理」契约的违反，属于同名事故的第三次（前两次是 `ctx.effect` 少返回 dispose）。
+
+**而且是修了两次才修对。** 第一版只加了 `wctx.effect` 清理与 `stateTickerDisposed` 变量，却没让
+`startStateTicker()` 判它 —— 清理把 `stateTicker` 置 null，下一次 `readState()` 又把 ticker 启回来，
+清理等于没做。v0.3.59 补齐这一处，并加 `test/ticker-lifecycle.test.mjs`：真跑 `apply()`、
+把每个 `dispose` 收下来（既有 HTTP 测试的 `ctx.effect(fn)` 执行了 fn 却把返回值直接丢掉，所以那类缺陷
+在它们那里永远是绿的）、打桩 `globalThis.setTimeout` 数 ≥1 秒的延迟器，断言「清理之后再请求，延迟器计数不许增长」。
+这条同时进了变异套件（`ticker-resurrect`）。**这个缺陷是远端独立复核发现的，不是自检发现的** —— 这本身就是
+「本地 verify 全绿」的盲区说明：守卫绿不等于行为对。
 
 **⑤ 否定性断言的样本门槛没有约束力。** 原来「某能力不存在」只要 **3 个样本**就通过，`resolveHypothesis` 的
 `confirmed` 甚至**连样本数都不要求**。按 Rule of three，n 次零失败时 95% 上界 = 3/n —— n=3 时上界 1.0，

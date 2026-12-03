@@ -121,6 +121,14 @@ const MUTANTS = [
     // 这个变异落在 factConflicts 里，只有 contradictions 守卫读这条路径。
     guard: "test/contradictions.test.mjs",
   },
+  {
+    id: "ticker-resurrect",
+    why: "startStateTicker 只判 stateTicker 不判 disposed ⇒ 清理后下一次请求把 ghost ticker 重新启动，清理等于没做（第 46 轮实测踩到的那条）。",
+    file: "lib/index.js",
+    from: "if (stateTicker || stateTickerDisposed) return;",
+    to: "if (stateTicker) return; // vacuity mutant",
+    guard: "test/ticker-lifecycle.test.mjs",
+  },
 ];
 
 function copyPackage(dst) {
