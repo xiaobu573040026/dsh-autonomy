@@ -351,7 +351,7 @@ node --test test/time.test.mjs # 时间口径：存储 UTC / 展示本地，源�
 node --test test/freshness.test.mjs # 数据新鲜度：读取时刻≠数据时刻 / fetch 必须有超时 / 旧数据不许装作新的，9 个用例
 node --test test/verify-coverage.test.mjs  # 覆盖守卫：test/ 下每个测试文件都必须在 verify 链里，且链里没有重复步骤，6 个用例
 node --test test/gate-observational.test.mjs # 只读判定与自适应降噪，9 个用例（ops_grep 放行 / ops_bash 仍拦 / 未知工具默认放 / isExempt 归一化 / 无假设不拦 / 首次重跑仍拦 / 拦过 2 次降 level / 换命令不受影响 / noiseAfter 可调）
-node --test test/contradictions.test.mjs # 同概念不同说法的机械判据，6 个用例（同标题 fact 差异大 / 同标题 fact 一样不报 / 共享 2 词才报 / 已撤不参与 / conflicts 落盘 / 相似度边界）
+node --test test/contradictions.test.mjs # 同概念不同说法的机械判据，7 个用例（同标题 fact 差异大 / 同标题 fact 一样不报 / 共享 2 词才报 / 已撤不参与 / conflicts 落盘 / 相似度边界）
 node --test test/anchor-time.test.mjs # 锚点侧 bi-temporal 与入边索引，8 个用例（validFrom / 左闭右开 / 时刻回放 / supersede 不删行 / 老记录兜底 / 入边查询 / dependents 不落盘 / 失效不等于消失）
 node --test test/triage.test.mjs   # 假设分诊与放弃复核，17 个用例（同工具之后成功 ≥1 判可关 / 放弃后成功 ≥3 判可疑 / 只认 abandoned / 工具名两种写法必须归一化 / 静默与存活是两个量）
 node --test test/bitemporal.test.mjs # bi-temporal 区间与改判，12 个用例（左闭右开 / 关闭钉住右端 / abandoned 改判留 history）
@@ -400,6 +400,10 @@ npm run install -- --check          # profile 登记体检查（不写盘）
 ```bash
 node --test test/snapshot-read.test.mjs   # 6 条：窗口内不变 / 窗口外更新 / 嵌套复用 / 副本隔离 / 空账本一致
 ```
+
+同轮还补了同源的一处：面板上那行「可能冲突的锚点 N 对」由 `consistency()` 计算，它原本没有排除
+已被 `supersede` 的锚点 —— 于是撤掉的结论还在被指认矛盾，我据此误判过好几轮。现在它和另外四处一样
+先过滤 `validUntil`，冲突数 8 → 0。
 
 ### 变异测试：守卫自己也会撒谎（第 46 轮）
 

@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const { writeAnchor, supersedeAnchor, factConflicts, factSimilarity, loadAnchors } = await import("../lib/core/anchors.js");
+const { writeAnchor, supersedeAnchor, factConflicts, factSimilarity, loadAnchors, consistency } = await import("../lib/core/anchors.js");
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), "contra-"));
 const draft = (over = {}) => ({
@@ -73,4 +73,28 @@ test("factSimilarity：同一句话为 1，完全不同接近 0", () => {
   assert.equal(factSimilarity("锚点入边索引现查不落盘", "锚点入边索引现查不落盘"), 1);
   assert.ok(factSimilarity("锚点入边索引", "gcc 交叉编译产物 646584 字节") < 0.1);
   assert.equal(factSimilarity("", "任意内容"), 0, "空串不该算出相似度");
+});
+
+test("consistency 也排除已推翻的锚点（第 5 处漏过滤）", () => {
+  const root = dir();
+  const a = writeAnchor(
+    root,
+    draft({ title: "chain3 结论", fact: "chain3 从未进入内核链走，za 探针 0 次、zc 356 次", triggers: ["chain3 不落", "requeue=3 返回 1"] }),
+    { allowFirstWithoutLinks: true },
+  );
+  const b = writeAnchor(
+    root,
+    draft({ title: "requeue 悬念", fact: "requeue=3 只搬动一个 waiter，语义仍未解（保留悬念）", triggers: ["chain3 不落", "requeue=3 返回 1"], links: [a.id] }),
+  );
+  const before = consistency(root).length;
+  assert.ok(before >= 1, `失效前应有 ≥1 对候选，实际 ${before}`);
+  supersedeAnchor(root, b.id, { reason: "探针实测证明这条悬念的前提不成立，它不该再指认别人矛盾。" });
+  const after = consistency(root).length;
+  assert.equal(after, 0, `失效后不该再报冲突，实际 ${after}`);
+  // 行为钉之外再钉源码：防止有人「优化」时把这层 filter 去掉。
+  const src = fs.readFileSync(new URL("../lib/core/anchors.js", import.meta.url), "utf8");
+  assert.ok(
+    src.includes("const anchors = loadAnchors(stateRoot).filter((row) => !row.validUntil);"),
+    "consistency 的候选池必须过滤 validUntil",
+  );
 });

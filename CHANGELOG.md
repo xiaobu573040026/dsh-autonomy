@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.62] — 2026-12-03
+
+- 第 47 轮补丁：consistency() 也排除已推翻锚点（同类漏过滤第 5 处），面板「可能冲突的锚点」从 8 对归 0；变异套件 MKR 12/12
+
 ## [0.3.61] — 2026-12-03
 
 - 第 47 轮：一次快照只读一遍账本 + 凭据密文缺失不再静默降级

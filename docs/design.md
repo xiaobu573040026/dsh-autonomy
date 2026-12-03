@@ -871,7 +871,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**60** 个，用例合计 **534** 条
+- 测试文件：**60** 个，用例合计 **535** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
 - `npm run verify` 链：**63** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
@@ -1528,6 +1528,13 @@ history 记 `dedupedFact`。同时补上 `associationsFor()` 里漏掉的 `valid
 （凭据落到了 git 凭据助手 `!gh auth git-credential`）。能发版，但没有任何一行输出提到「密文不在了」——
 这比失败更危险，因为它让人继续相信凭据链完好。现在 `resolveToken()` 在密文文件不存在时会打印一行注意，
 并把「GCM 在本机已失效」这条已经过期的注释改成事实（本机凭据来自 gh CLI keyring，但不能只靠它）。
+
+同轮最后补上一处**同源漏洞**：`consistency()`（工具面板里「可能冲突的锚点 N 对」就是它算的）第 716 行原本是
+`const anchors = loadAnchors(stateRoot);`，**没有** `validUntil` 过滤 —— 这是「失效锚点没被排除」这类漏过滤的第 5 处
+（前四处：`factConflicts`、写入前联想、`report.js` 的 `live`、`associationsFor`）。后果很具体：A-030 已经 supersede 掉，
+面板却继续把它跟 A-032 并列为「冲突」，让人以为存在一个不存在的分歧 —— 而「8 对冲突」这个数字我曾据此判读了好几轮。
+修完后 `node bin/autonomy.mjs status --json` 的 `conflicts` 从 8 对变 **0 对**；守卫加在 `test/contradictions.test.mjs`
+（写两条 → 撤掉一条 → 断言候选从 ≥1 变 0），并同时钉住源码那一行：行为与源码两重，(避免下一次「优化」把它拿掉)。
 
 ### 覆盖守卫（verify-coverage，2026-11-30）
 

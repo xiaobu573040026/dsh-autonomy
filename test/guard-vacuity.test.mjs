@@ -116,8 +116,8 @@ const MUTANTS = [
     id: "no-shard-filter",
     why: "读锚点时不排除 validUntil，冲突检测会把失效结论当现行结论（第 46 轮实测的 8 对冲突就是这么来的）。",
     file: "lib/core/anchors.js",
-    from: "const anchors = loadAnchors(stateRoot).filter((row) => !row.validUntil);",
-    to: "const anchors = loadAnchors(stateRoot); // vacuity mutant",
+    from: "export function factConflicts(stateRoot) {\n  const anchors = loadAnchors(stateRoot).filter((row) => !row.validUntil);",
+    to: "export function factConflicts(stateRoot) {\n  const anchors = loadAnchors(stateRoot); // vacuity mutant",
     // 这个变异落在 factConflicts 里，只有 contradictions 守卫读这条路径。
     guard: "test/contradictions.test.mjs",
   },
