@@ -871,11 +871,11 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**52** 个，用例合计 **488** 条
+- 测试文件：**58** 个，用例合计 **525** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**55** 步
+- `npm run verify` 链：**61** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**144** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**149** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -940,6 +940,12 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 53. `node --test test/runtime-readonly.test.mjs`
 54. `node --test test/release-atomicity.test.mjs`
 55. `node --test test/token-store.test.mjs`
+56. `node --test test/action-parity.test.mjs`
+57. `node --test test/durability.test.mjs`
+58. `node --test test/evidence-strength.test.mjs`
+59. `node --test test/merge-semantics.test.mjs`
+60. `node --test test/tool-duration.test.mjs`
+61. `node --test test/guard-vacuity.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1425,6 +1431,66 @@ bench（`work/tmp/bench-37b.mjs`，真实函数 + 真实 46 KB 文件 + 临时 s
 3. **换 token 要有一步到位的手段，且失败不能破坏现有凭据** —— `rotate-token.mjs` 写 `token.enc.tmp` → 解密回来比对 SHA256 前 16 位指纹 → `renameSync` 原子替换。任一步失败只删临时文件，旧 `token.enc` 原样可用。换之前先打 GitHub `/user` 验活：换进去一个死 token 比不换更糟。
 
 `release.mjs` 凭据顺序改为 `GH_TOKEN` → `token.enc`(DPAPI) → 明文 `token.json`（过渡 fallback）→ GCM。守卫：`test/token-store.test.mjs` 5 条（密文读取早于明文 fallback 的源码次序、`ProtectedData`+`CurrentUser`+白名单、不打印、轮换脚本先验活且明文走 stdin）。发布前 verify 里跑的就是这 5 条，所以「密文路径坏了」会在推送之前拦下来。
+
+### 2.29 第 46 轮：声明与行为脱钩、写盘不落盘、以及「守卫自己也会撒谎」
+
+这一轮的起点不是缺陷报告，是外部调研（四路并行：自我治理/记忆、单机日志存储、agent 评测、DSH/Cordis 生态）。
+三份落盘在 `work/refs/`（`research-governance-external-2026-12-03.md`、`storage-crash-consistency-research.md`、
+`AGENT-EVAL-RESEARCH-2026-12-03.md`），每份都带「不该采纳什么」。七个问题里，**两个是自己代码的硬缺陷**，
+五个是「外部都在做而我们没做」。
+
+**① 声明与行为脱钩（P1，模型直接撞上）。** `tools.js` 的 schema 声明 `autonomy_anchor` 有 6 个 action，
+执行期白名单只有 4 个：`rejectUnknownAction(action, ["write", "merge", "list", "render"])`。
+于是 `refs` 与 `supersede` 分支**永远不可达**，模型按 schema 调用会得到「未知 action」。修法不是补一行字符串，是把
+白名单提成模块级常量 `ACTION_WHITELISTS`（`Object.freeze`），schema 的 `enum` 与执行期白名单**从同一常量派生** ——
+两处漂移在结构上不再可能。守卫 `test/action-parity.test.mjs` 7 条，其中一条钉「每个声明的 action 在实现里都有可达分支」，
+判据是「无显式分支的 fallthrough 恰好 1 个」（`autonomy_context` 的 `judge` 是默认值，不是漏写）。
+
+**② 写盘不落盘。** `writeAtomic` 是 `writeFileSync → rename`，全仓 **0 处 fsync**：断电或被杀毒软件截断时，
+名字是新的、内容是空或半截。改为 `open/write/fsync/close` + rename 后 `statSync().size !== expectedBytes` 就抛
+`原子写校验失败：期望 N 字节，落盘 M 字节`。**不 fsync 目录**：Windows 上 `fs.fsyncSync(dir)` 必 `EPERM`
+（Go #1907 / syncthing PR #7920 / WASI #756 佐证），代价写进注释而不是假装做到了。实测 100 次原子写 813 ms（约 8 ms/次）。
+
+**③ 缓存键单凭 mtime。** `catalog` 用 `mtimeMs <= meta.mtimeMs`：同毫秒改写永不失效。改用 `fileStamp()` 的
+`mtime:size:ctime:ino` 四元组，并删掉 `mtimeOf()`（「全仓只有 fileStamp 一个版本戳判据」）。
+注意这条只是**性能代理**：本机 3000 次同 size 覆写实测出现 4 次四项全同（0.13%），所以它不承担正确性，
+正确性靠「写后校验 + 单一写入口」。
+
+**④ 泄漏的计时器（P1）。** `startStateTicker()` 里的 `setTimeout` 及其自续全文件零 `clearTimeout` —— 插件重载后
+旧闭包带旧 `stateRoot` 每 2 秒继续聚合写盘。包进 `wctx.effect` 并在 boot/tick 首行查 `stateTickerDisposed`。
+这是 Cordis「注册即清理」契约的违反，属于同名事故的第三次（前两次是 `ctx.effect` 少返回 dispose）。
+
+**⑤ 否定性断言的样本门槛没有约束力。** 原来「某能力不存在」只要 **3 个样本**就通过，`resolveHypothesis` 的
+`confirmed` 甚至**连样本数都不要求**。按 Rule of three，n 次零失败时 95% 上界 = 3/n —— n=3 时上界 1.0，
+即空检验。改为 `negativeClaimBound()` 给出 `{n, upperBound, strong}`，`confirmed` 要求 n ≥ 6（上界 ≤0.5）。
+存量实测：331 条锚点里 42 条有效否定性断言，样本数分布 `{0:39, 3:3}` ⇒ **100% 低于 6**。这就是「现在就是错」的证据。
+门槛位置也有讲究：先查「假设不存在 / 已关闭 / 只能从 abandoned 改出」再查样本 —— 后者是证据强度，前者是对象状态。
+
+**⑥ merge 是「追加」不是「合并」。** `fact: addedFact ? \`${row.fact}\n+ ${addedFact}\` : row.fact` 无条件追加，
+所以「审计反复报 8 对冲突却修不掉」：源锚点不删、目标越写越长。改为「已是子串或相似度 ≥0.85 就不追加」，
+history 记 `dedupedFact`。同时补上 `associationsFor()` 里漏掉的 `validUntil` 过滤（另三处消费方早就过滤了）。
+
+**⑦ 工具耗时无人记录。** Langfuse / OTel GenAI / OpenInference / Helicone 四家的 span 都带 duration，本插件
+`tools.json` 只有次数与成败。没有新挂 `tools/execute`（那是 around-dispatch waterfall，签名写错会让 11 个工具一起挂），
+改用已挂着的 `tools/pre-execute` 记起点、`tools/result` 结算，新增 `lastMs/maxMs/durations`（20 条有界）与「中位耗时」列。
+中位数而非均值：一次 30 秒卡顿会把均值拉到没有参考价值。
+
+**然后是这一轮最值钱的发现：变异测试自己撒谎。**
+新写的 `test/guard-vacuity.test.mjs`（10 个变异体、复制整包、注入后跑对应守卫、必须变红）首跑报 **MKR 0/10**。
+用单点探针追，发现是**假绿**，而且有两层：
+
+1. 第一层是守卫空洞：`no-fsync` 那条变异后守卫仍 6/6 通过，因为守卫数的是 `writeStats.fsyncCalls += 1`，
+   而它在 `fs.fsyncSync(fd)` 之后同一 try 块里 —— **计数是自报的**。修法是用 `fs.fsyncSync` 的 spy 拿证据。
+2. 第二层更糟：套件自身的通道在撒谎。在 `node --test` 里再 spawn `node --test`，子进程退出码恒为 0
+   （连故意 `throw` 的探针都返 0）。根因是继承了 `NODE_CHANNEL_FD` / `NODE_CHANNEL_SERIALIZATION_MODE` /
+   `NODE_UNIQUE_ID`，子进程把自己当成父进程的 IPC 子进程。四组环境变体实测 `raw→GREEN(bad)` /
+   `noTestCtx→GREEN(bad)` / `stripped→RED 1` / `minimal→RED 1`。
+
+修完之后真实基线是 6/10，剩下 4 条各有成因（自报计数、没有能造出「写一半」的用例、缓存用例只改内存不清磁盘、
+变异体与守卫不匹配），逐条补到 **10/10（空洞率 0）**。套件里现在有一条比 MKR 更重要的自检：
+**复制包后写一个必然抛错的探针测试，跑它必须变红** —— 通道坏了会给出「10/10 全绿」，看起来像守卫很好。
+
+一句话总结这一轮：**「测试通过」不是证据，「把代码改坏它还能红」才是；而测量这件事的工具本身也要先被测量。**
 
 ### 覆盖守卫（verify-coverage，2026-11-30）
 

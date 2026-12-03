@@ -147,6 +147,18 @@ node scripts/rotate-token.mjs                  # 交互粘贴
 代价说清楚：进程猝死会丢最近 ≤20 次**观测统计**（闸门与证据账本**没丢**）；
 **CLI 是另一个进程**，读的是磁盘 ⇒ 最多滞后 5 秒。
 
+**③ 耗时列（第 46 轮）。** 之前这条账本只有「调用了几次、成全了几次、怎么坏的」，用户问
+「哪个工具慢」时一个字都答不出来。现在每条 entry 多三个字段：`lastMs`、`maxMs`（单值单调不减）、
+`durations`（最近 20 次，**有界**），`renderCatalog` 多一列「中位耗时」。
+
+取**中位数**而不是均值：一次 30 秒的卡顿会把均值拉到没有参考价值，中位数不受它影响。
+取不到样本时显示 `—`，不是 `0`（「没观测到」和「耗时 0 毫秒」是两件事）。
+
+取值链是 `tools/pre-execute` 记起点 → `tools/result` 结算 —— 这两个钩子本来就在挂，
+**没有新挂 `tools/execute`**。它是工具执行的 around-dispatch waterfall，签名写错会让所有工具调用
+一起挂掉（本插件对这个钩子的既有态度是「宁可少一个字段，不拿 11 个工具去冒风险」）。
+配对用 `callId`，表满 200 条丢最旧的，避免长会话里无界增长。
+
 ---
 
 ## 配置
@@ -202,7 +214,7 @@ node bin/autonomy.mjs archive [gates|evidenceLedger|pending|all] [all]
                                            # 查归档里的历史行（第 36 轮：归档原本只写不读，「仍然可查」是假承诺）
                                            # 面板/CLI 的数字只算活动窗口，归档里的行在这里才查得到
 
-> **发布包为什么带 `test/`**：Release 里的 zip 含 40 个测试文件（占条目一半），不是漏了排除 ——
+> **发布包为什么带 `test/`**：Release 里的 zip 含 `test/` 全量（不排除，占了条目的一半左右），不是漏了排除 ——
 > 包内要能跑 `npm run verify`。只带 `lib/` 的包用户拿到手只能读、无法自证，出了问题只能回来信我。
 > `package.json` 的 `files` 白名单（不含 `test`）是给 `npm publish` 用的，两者不同：安装场景不需要测试，离线自验需要。
 # 通用选项：--state <目录>    --json    --out <文件>
@@ -326,7 +338,7 @@ node -p "require('./lib/core/state.js') && 'disk-ok'"
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 55 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 61 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
@@ -359,7 +371,7 @@ node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序�
 node test/panel-behavior.test.mjs        # 面板前端真执行，43 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，4 条（浅色覆盖 / 深色默认 / 状态色走变量）
 node --test test/contract.test.mjs        # 对外承诺守卫，7 条（README/design 不许写死自检项数 / 描述与实现同口径 / 建议文本不许混历史 / manifest 的 inject 覆盖实际用到的服务）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（144 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（149 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
@@ -377,6 +389,43 @@ npm run install -- --check          # profile 登记体检查（不写盘）
 `s5` 补的是前四个够不到的一层：s1/s2/s3 都在拦**工具输出**，而事故 1 发生在**模型的结论措辞**里。`judge.js` 看得见 `0000000000000000`，看不见「这条路不成立」—— 所以闸门必须落在 `anchors.writeAnchor()` 的硬校验上：否定性措辞要么带 3 个样本，要么写「暂未找到方法（试过 X、Y）」。两条路都通，只是「不成立」不再免费。
 
 `s4` 是覆盖审计的产物：之前 `autonomy_goal` 与 `webServer` 在测试里出现 **0 次**，模块 7 的主接口没被断言过。写它时立刻抓到一个真缺陷：`reportEvery=3` 被 `Math.max(5, …)` 静默抬到 5 —— 配置写了但不生效，且没有任何提示。已改为精确执行。
+
+### 变异测试：守卫自己也会撒谎（第 46 轮）
+
+上面 61 步里有一大半是「读源码 → 断言某个字符串/结构在」。这类守卫的失效模式不是变红，
+而是**永远绿**：代码被改坏了，它照样通过。项目里已经踩过两次同源事故 ——
+第 38 轮远端复核唯一的 FAIL 是把 `store.js:27` 注释里的旧写法当成实现；
+第 40 轮「原子写不许删目标」那条把注释里的 `fs.rmSync(file)` 当成实现在删。
+
+`test/guard-vacuity.test.mjs` 用变异测试把这件事变成可测量：
+
+- 10 个硬编码变异体，每个写清「为什么、在哪个文件、把什么换成什么、应归哪个守卫管」；
+  例如 `fs.fsyncSync(fd);` → 注释、`stamp = mtime:size:ctime:ino` → 只留 `mtime:size`、
+  `confirmed` 的样本门槛 `< 6` → `< 1`、白名单里删掉 `"supersede"`。
+- 流程：整包逐项复制到 `.test-tmp/vacuity/<id>` → 注入一处变异 → 跑对应守卫 → **必须 exit≠0**。
+  未变异的副本先跑一遍作基线，否则红可能是环境问题。
+- 指标 `MKR = killed / total`，当前 **10/10**（空洞率 0）。挂在 verify 链里，红了就是有守卫在空转。
+
+**这套东西第一版给出了 10/10 全绿 —— 而那是假的。** 单点探针发现 `no-fsync` 那条
+`COPY_HAS_MUTANT true / COPY_HAS_FSYNC false` 但守卫仍然 6/6 通过。继续追下去才发现更深的一层：
+在 `node --test` 里再 spawn `node --test`，子进程退出码**恒为 0**（连故意 `throw` 的探针测试都返 0）。
+原因是继承了 `NODE_TEST_CONTEXT` 之外的 `NODE_CHANNEL_FD` / `NODE_CHANNEL_SERIALIZATION_MODE` /
+`NODE_UNIQUE_ID`，子进程把自己当成某个父进程的 IPC 子进程。四组环境变体实测：
+`raw → GREEN(bad)`、`noTestCtx → GREEN(bad)`、`stripped → RED 1`、`minimal → RED 1`。
+
+所以套件里加了一条比 MKR 更重要的自检：**复制包后写一个必然抛错的探针测试，跑它必须变红**。
+通道坏了会给出「10/10 全绿」，看起来像守卫很好 —— 这本身就是项目最怕的那种假象。
+
+真实基线是 6/10。剩下 4 条空洞各有各的成因，都已修：
+
+| 空洞 | 为什么守卫看不见 | 修法 |
+|---|---|---|
+| `no-fsync` | 守卫数的是 `writeStats.fsyncCalls += 1`，而它在 `fs.fsyncSync(fd)` 之后同一 try 块里 —— **计数是自报的**，删掉 fsync 计数照增 | 测试里 patch `fs.fsyncSync` 拿 spy 证据，断言真被调用过 |
+| `no-size-check` | 没有用例能造出「落盘字节不等于入参」 | patch `fs.writeSync` 故意只写一半，断言抛 `/原子写校验失败/` |
+| `catalog-cache-always-hit` | 原用例只在同一进程里改内存，没从外部改写 `tools.json` | 外部改写后再 `loadCatalog`，必须读到新值 |
+| `no-shard-filter` | 变异落在 `factConflicts`，配的守卫是 `associationsFor` 那条 —— **变异体与守卫不匹配** | 改配 `test/contradictions.test.mjs` |
+
+四条都是「判据 ≠ 行为」的同一个病：**「测试通过」不是证据，「把代码改坏它还能红」才是。**
 
 ### 召回准不准是另一个问题
 

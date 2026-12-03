@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-02T22:03:10.368Z｜文件 22 个｜导出 144 个
+生成时间：2026-12-03T08:09:36.477Z｜文件 22 个｜导出 149 个
 
 ## 速查表（按文件）
 
@@ -24,6 +24,7 @@
 | `lib/core/anchors.js` | `linkedFrom` | `stateRoot, id` | { id, target, count, anchors, rows } |  |
 | `lib/core/anchors.js` | `loadAnchors` | `stateRoot` | 数组 |  |
 | `lib/core/anchors.js` | `mergeAnchor` | `stateRoot, id, patch` | 数组（变量名 rows） \| 变量 merged |  |
+| `lib/core/anchors.js` | `negativeClaimBound` | `sampleCount` | { n, upperBound, strong } |  |
 | `lib/core/anchors.js` | `rebuildIndex` | `stateRoot` | 对象 | 是 |
 | `lib/core/anchors.js` | `recall` | `stateRoot, input` | null \| { _score, _why } \| { rows, scanned, indexed } |  |
 | `lib/core/anchors.js` | `renderAnchorsMarkdown` | `stateRoot` | { count, path } | 是 |
@@ -41,7 +42,9 @@
 | `lib/core/catalog.js` | `isValidToolName` | `name` | 变量 TOOL_NAME_RE |  |
 | `lib/core/catalog.js` | `learnFromResult` | `stateRoot, execution, text, callId` | null \| 数组 |  |
 | `lib/core/catalog.js` | `loadCatalog` | `stateRoot` | 变量 cached \| 变量 catalog |  |
+| `lib/core/catalog.js` | `medianOf` | `values` | null \| 数组（变量名 list） |  |
 | `lib/core/catalog.js` | `observeToolCall` | `stateRoot, execution` | 变量 catalog |  |
+| `lib/core/catalog.js` | `observeToolDuration` | `stateRoot, execution, durationMs` | 变量 catalog |  |
 | `lib/core/catalog.js` | `observeToolResult` | `stateRoot, execution, outcome, signals` | 变量 catalog |  |
 | `lib/core/catalog.js` | `probeToolRegistry` | `tools` | { ok, false, reason } \| 对象字面量 |  |
 | `lib/core/catalog.js` | `recentFailures` | `stateRoot, name, limit = 5` | 数组（变量名 rows） |  |
@@ -129,6 +132,7 @@
 | `lib/core/store.js` | `at` | `stateRoot, ...parts` | 变量 path |  |
 | `lib/core/store.js` | `clearReadCache` | `（无）` | 无 return（可能抛异常或纯副作用） |  |
 | `lib/core/store.js` | `dirSize` | `dir` | { bytes, total, files } |  |
+| `lib/core/store.js` | `fileStamp` | `file` | string \| null |  |
 | `lib/core/store.js` | `invalidateReadCache` | `file` | boolean |  |
 | `lib/core/store.js` | `migrateLegacyFiles` | `stateRoot` | 数组 | 是 |
 | `lib/core/store.js` | `mutateJsonl` | `file, mutate` | 调用 withLockRetry(path.join(path.dirname(fil(…) \| { changed, false, count, skipped, badLines } \| { changed, true, count, skipped, badLines } | 是 |
@@ -147,6 +151,7 @@
 | `lib/core/store.js` | `withLockPath` | `lock, fn` | { ran, false, reason } \| { ran, true, value } | 是 |
 | `lib/core/store.js` | `withLockRetry` | `lock, fn, { tries = 10, waitMs = 50 } = {}` | 数组（变量名 result） |  |
 | `lib/core/store.js` | `writeAtomic` | `file, text` | 无 return（可能抛异常或纯副作用） | 是 |
+| `lib/core/store.js` | `writeAtomicStats` | `（无）` | 对象字面量 |  |
 | `lib/core/store.js` | `writeJson` | `file, value` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/time.js` | `fmtLocalTime` | `iso, { seconds = false, dateOnly = false } = {}` | string \| 调用 String(iso)(…) \| 变量 day |  |
 | `lib/core/triage.js` | `renderReview` | `result` | 变量 lines |  |

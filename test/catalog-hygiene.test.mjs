@@ -117,3 +117,29 @@ test("kb 的陷阱分段来自锚点（不再读不存在的 traps.jsonl）", ()
   assert.ok(!/readJsonl\([^)]*LAYOUT\.traps/.test(src), "kb.js 还在读 traps.jsonl（那个文件从来不存在）");
   assert.ok(src.includes('kind === "trap"'), "kb.js 没有从锚点里筛 kind=trap");
 });
+
+// ---- 第 46 轮：缓存不能恒命中 ----
+// 变异测试实测：把 `if (meta.stamp === stamp) return cached;` 改成恒真，本文件 7 条全绿。
+// 也就是说「读侧必须看得到最新」这条只在写盘节流那条路径上被间接覆盖过，
+// 没有一条用例真的「外部改文件 → 再读」。
+test("外部改写 tools.json 之后，下一次 loadCatalog 必须读到新值（缓存不能恒命中）", () => {
+  const root = tmpState("stamp");
+  const file = path.join(root, "tools.json");
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), entries: { alpha: { name: "alpha", calls: 1 } } }),
+    "utf8",
+  );
+  const first = JSON.stringify(loadCatalog(root));
+  assert.ok(first.includes('"calls":1'), "第一次必须读到 1");
+
+  // 换成字节数不同的内容：version 戳必然变化，恒命中的实现会继续返回 1。
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), entries: { alpha: { name: "alpha", calls: 222222 } } }),
+    "utf8",
+  );
+  const second = JSON.stringify(loadCatalog(root));
+  assert.ok(second.includes("222222"), "外部改写之后必须读到新值；读到旧值说明缓存恒命中");
+  assert.ok(!second.includes('"calls":1'), "不许把旧值一起留在结果里");
+});

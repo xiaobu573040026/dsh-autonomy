@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.58] — 2026-12-03
+
+- 第 46 轮：action 白名单与 schema 同源派生（refs/supersede 不再不可达）、writeAtomic 补 fsync 与落盘字节校验、catalog 版本戳换四元组、ticker 清理、否定性断言 3/n 置信上界、merge 追加去重、工具耗时与中位耗时列；新增变异测试套件（MKR 10/10，含嵌套通道自检）
+
 ## [0.3.57] — 2026-12-02
 
 - 第45轮：GitHub token 迁到 DPAPI 密文并删除明文；新增 rotate-token 轮换脚本（验活+指纹+原子替换）；README 增补宿主重启/重载判据

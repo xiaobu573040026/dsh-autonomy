@@ -162,7 +162,10 @@ test("resolve --evidence：选项名不许混进证据文本", () => {
 });
 
 test("resolve：重复关闭被拒", () => {
-  const out = run(["--state", stateDir, "resolve", "H-001", "confirmed", "同一份证据再来一次也不代表可以关两次"]);
+  // 这里测的是「已关闭不得重复关闭」，与 verdict 的证据门槛无关：
+  // 用 refuted（不要求 6 样本）才能走到状态检查；用 confirmed 会先被第 46 轮的
+  // 证据强度门槛拦下，测不到本意。
+  const out = run(["--state", stateDir, "resolve", "H-001", "refuted", "同一份证据再来一次也不代表可以关两次"]);
   assert.notEqual(out.code, 0);
   assert.match(out.stderr, /已关闭/);
 });

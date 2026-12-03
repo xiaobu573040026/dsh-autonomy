@@ -160,9 +160,12 @@
 
 | 键 | 含义 | 有界性 |
 |---|---|---|
-| `entries` | 每个工具名一条观测统计（12 个固定字段：`calls` / `ok` / `fail` / `outcomes` / `firstSeen` / `lastSeen` / `usage` / `argShapes` / `failureModes` / `successRate` / `verdict` / `name`） | **键数无上限**（见下方「名字白名单」） |
+| `entries` | 每个工具名一条观测统计（15 个固定字段：`calls` / `ok` / `fail` / `outcomes` / `firstSeen` / `lastSeen` / `usage` / `argShapes` / `failureModes` / `successRate` / `verdict` / `name` / `durations` / `lastMs` / `maxMs`） | **键数无上限**（见下方「名字白名单」） |
 | `argShapes` | 出现过的参数形态 | 每条最多 **5** 个（`slice(-5)`） |
 | `failureModes` | 失败模式 | 每条最多 **6** 个（`slice(-6)`） |
+| `durations` | 最近若干次调用的墙钟毫秒（原始值，不存平均值） | 每条最多 **20** 个（`slice(-20)`） |
+| `lastMs` | 最近一次调用耗时（毫秒） | 单值；没观测过就没有这个键 |
+| `maxMs` | 观测到的最长耗时（毫秒） | 单值，单调不减 |
 | `outcomes` | 各判级计数 | 键数有限（判级是闭集） |
 | `knownNames` | 上一次 diff 时的已知工具名 | 与 `entries` 同阶 |
 | `discovered` | 从真实工具输出里解析到的能力清单 | 每个桶最多 **200** 条（`slice(-200)`） |
@@ -338,6 +341,9 @@ profile 里的 `dsh-autonomy` 是指向该目录的 junction，真宿主 `/panel
 | `pinned` | boolean | 是否「不许压缩」 |
 | `source` | string | 来源 |
 | `validFrom` / `validUntil` | string | 生效 / 失效时刻（ISO 毫秒 UTC） |
+| `supersededAt` | string | 被推翻的时刻（ISO 毫秒 UTC）；与 `validUntil` 同值，分开写是为了让「失效」和「是谁推翻了它」在同一条记录里都能直接读 |
+| `supersededReason` | string | 推翻理由（≥12 字符，`supersedeAnchor` 强制）；这是审计时唯一能回答「当初为什么撤」的字段 |
+| `supersededEvidence` | string \| null | 推翻所依据的证据（可空） |
 | `createdAt` / `updatedAt` | string | 建立 / 更新时刻（ISO 毫秒 UTC） |
 | `history` | array | 变更历史（**可选**，只有部分分片的历史行带它） |
 
