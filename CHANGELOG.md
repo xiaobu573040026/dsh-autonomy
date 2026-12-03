@@ -7,6 +7,21 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.61] — 2026-12-03
+
+- 第 47 轮：一次快照只读一遍账本 + 凭据密文缺失不再静默降级
+
+- buildState() 现在整份快照只读一遍账本（withReadSnapshot）。此前一次聚合会重复读同一份
+  账本 3–5 遍，文件在这几次读之间被写一下，同一份面板里就会出现「40 次」与「41 次」两个
+  时刻的数字，各自都对、合起来是错的，还不报错。
+- 新增守卫 test/snapshot-read.test.mjs（6 条）：窗口内改写答案不许变、窗口关闭后必须读到
+  新内容、嵌套窗口复用外层、返回行是隔离副本、空账本也进窗口、源码钉。
+- 变异套件加第 12 个变异体 snapshot-window-off，MKR 12/12（空洞 0）。通道自检
+  [PROBE] passed=false 在位。
+- scripts/release.mjs：token.enc 不存在时打印告警（不再静默回落到明文或 gh keyring）；
+  注释里把过期的「GCM 失效」改成事实（本机凭据来自 gh CLI keyring，但不能只靠它）。
+- 规模：verify 63 步 / 60 个测试文件 / 532 条用例 / 11 个工具 / 150 个导出。
+
 ## [0.3.60] — 2026-12-03
 
 - 第 47 轮：一次快照只读一遍账本 + 凭据密文缺失不再静默降级

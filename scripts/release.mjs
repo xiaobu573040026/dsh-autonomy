@@ -191,16 +191,38 @@ if (!changelog.includes(`## [${version}]`)) {
 }
 
 // ── 4. 打包 ────────────────────────────────────────────────────────────────
+// 不用 PATH 里的 tar：本机 /usr/bin/tar 是 GNU tar，会把 `C:` 当成 rsh 远程主机
+// （实测 `tar: Cannot connect to C: resolve failed`，退出 128 —— v0.3.60 发布就卡在这），
+// 而 Windows 自带 bsdtar 在 MSYS 会话里又起不来。改成「先复制到暂存目录，再让
+// PowerShell 的 Compress-Archive 压」：两条命令都是确定性的，排除规则能精确表达，
+// 并且用 Get-ChildItem -Force 保住 .gitignore/.npmrc 这类隐藏文件。
 fs.mkdirSync(path.dirname(zipPath), { recursive: true });
 if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
-run("tar", [
-  "-a", "-c", "-f", zipPath,
-  "--exclude=.git", "--exclude=node_modules", "--exclude=vendor",
-  "--exclude=.state", "--exclude=.test-tmp", "--exclude=work/tmp",
-  "--exclude=releases", "--exclude=*.zip", "--exclude=*.log", "--exclude=*.bak",
-  "--exclude=CON",
-  "-C", path.dirname(ROOT), path.basename(ROOT),
+// 暂存目录必须放在包外面：Node 的 cpSync 只要发现目标在源目录内部就抛
+// ERR_FS_CP_EINVAL（「不能把目录复制到它自己的子目录」），放 .test-tmp 正好踩这条。
+const staging = path.resolve(ROOT, "..", `.zip-stage-${version}`);
+fs.rmSync(staging, { recursive: true, force: true });
+const EXCLUDE_NAMES = new Set([".git", "node_modules", "vendor", ".state", ".test-tmp", "releases", "CON"]);
+fs.cpSync(ROOT, staging, {
+  recursive: true,
+  filter: (src) => {
+    const base = path.basename(src);
+    if (EXCLUDE_NAMES.has(base)) return false;
+    if (base.endsWith(".zip") || base.endsWith(".log") || base.endsWith(".bak")) return false;
+    return true;
+  },
+});
+run("powershell.exe", [
+  "-NoProfile",
+  "-NonInteractive",
+  "-Command",
+  [
+    "$ErrorActionPreference='Stop'",
+    `$items = Get-ChildItem -LiteralPath '${staging}' -Force | ForEach-Object { $_.FullName }`,
+    `Compress-Archive -LiteralPath $items -DestinationPath '${zipPath}' -Force`,
+  ].join("; "),
 ]);
+fs.rmSync(staging, { recursive: true, force: true });
 const zipBytes = fs.statSync(zipPath).size;
 log(`打包 ${zipName}（${(zipBytes / 1024).toFixed(1)} KB）`);
 
@@ -306,6 +328,10 @@ if (rm && token) {
     "Content-Type": "application/json; charset=utf-8",
   };
   let rel = null;
+  // Release 的 name 有 256 字符上限（GitHub 422 name is too long）。notes 允许多行完整说明，
+  // 但 title 只能取第一行 —— v0.3.60 就是把整段 notes 拼进 name 被服务器拒掉的。
+  const releaseName = `${tag} — ${String(notes).split("\n")[0].trim().slice(0, 200)}`;
+  if (releaseName.length > 256) throw new Error(`Release 标题过长（${releaseName.length} > 256 字符），先在本地拦下`);
   const got = await ghFetch(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`, { headers: H, signal: AbortSignal.timeout(20000) });
   if (got.ok) rel = await got.json();
   if (!rel) {
@@ -315,7 +341,7 @@ if (rm && token) {
       body: JSON.stringify({
         tag_name: tag,
         target_commitish: "main",
-        name: `${tag} — ${notes}`,
+        name: releaseName,
         body: `- ${notes}\n\n完整变更见 [CHANGELOG.md](https://github.com/${owner}/${repo}/blob/main/CHANGELOG.md)。`,
         draft: false,
         prerelease: false,

@@ -133,3 +133,36 @@ test("源包版本只在 stage=released 后同步：partial 不许把未上线�
   const bumpBlock = src.slice(src.indexOf("pkg.version = version;"), src.indexOf("// ── 3. CHANGELOG"));
   assert.ok(!bumpBlock.includes("syncSourcePackageVersion(version);"), "bump 处仍有提前同步");
 });
+
+test("Release 标题只取 notes 第一行，且有 256 字符上限（第 47 轮，GitHub 422）", () => {
+  const src = fs.readFileSync(RELEASE, "utf8");
+  // 背景：v0.3.60 把整段多行 notes 拼进 name，服务器 422 name is too long（上限 256）。
+  // 结构上必须先用第一行、再截断、最后在本地拦一次 —— 不要指望服务器告诉你。
+  assert.ok(
+    src.includes('const releaseName = `${tag} — ${String(notes).split("\\n")[0].trim().slice(0, 200)}`;'),
+    "Release 标题没取 notes 第一行（会再撞 256 字符上限）",
+  );
+  assert.ok(src.includes("Release 标题过长（"), "本地没有 256 字符上限的前置拦截");
+  assert.ok(src.includes("name: releaseName,"), "创建 Release 没用 releaseName");
+  assert.ok(!src.includes("name: `${tag} — ${notes}`,"), "创建 Release 又回到了拼整段 notes");
+
+  // 行为口径：同样的表达式喂 700 字符多行 notes，标题必须 ≤256 且等于第一行
+  const notes = `${"第一行".repeat(40)}\n第二行\n第三行`;
+  const name = `v0.0.0 — ${String(notes).split("\n")[0].trim().slice(0, 200)}`;
+  assert.ok(name.length <= 256, `标题长度 ${name.length} 超过 256`);
+  assert.ok(!name.includes("第二行"), "标题里混进了第二行");
+});
+
+test("打包必须走 Compress-Archive + 包外暂存目录，不许调 PATH 里的 tar（第 47 轮）", () => {
+  const src = fs.readFileSync(RELEASE, "utf8");
+  // v0.3.60 发布卡在这：/usr/bin/tar 是 GNU tar，把 `C:` 当成 rsh 主机
+  // （tar: Cannot connect to C: resolve failed，exit 128）；Windows 自带 bsdtar 在 MSYS 里起不来。
+  assert.ok(!/run\("tar"/.test(src), "又回去调 tar 了（GNU tar 会把盘符当远程主机）");
+  assert.ok(src.includes('run("powershell.exe"'), "打包没有走 PowerShell");
+  assert.ok(src.includes("Compress-Archive -LiteralPath $items"), "打包命令不完整");
+  assert.ok(src.includes("-Force | ForEach-Object { $_.FullName }"), "没加 -Force 会漏掉隐藏文件（.gitignore 之类）");
+  assert.ok(
+    src.includes('path.resolve(ROOT, "..", `.zip-stage-${version}`)'),
+    "暂存目录放回包内会触发 ERR_FS_CP_EINVAL",
+  );
+});

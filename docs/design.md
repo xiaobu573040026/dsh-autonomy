@@ -871,7 +871,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**60** 个，用例合计 **532** 条
+- 测试文件：**60** 个，用例合计 **534** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
 - `npm run verify` 链：**63** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
