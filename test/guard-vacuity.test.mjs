@@ -129,6 +129,14 @@ const MUTANTS = [
     to: "if (stateTicker) return; // vacuity mutant",
     guard: "test/ticker-lifecycle.test.mjs",
   },
+  {
+    id: "snapshot-window-off",
+    why: "withReadSnapshot 开着但 readJsonl 不查窗口 ⇒ 同一份快照仍可能读到两个时刻（第 47 轮修的那条），守卫必须抓得住。",
+    file: "lib/core/store.js",
+    from: "if (readSnapshot && readSnapshot.has(file)) {",
+    to: "if (false && readSnapshot.has(file)) { // vacuity mutant",
+    guard: "test/snapshot-read.test.mjs",
+  },
 ];
 
 function copyPackage(dst) {

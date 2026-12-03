@@ -871,11 +871,11 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**59** 个，用例合计 **526** 条
+- 测试文件：**60** 个，用例合计 **532** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**62** 步
+- `npm run verify` 链：**63** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**149** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**150** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -947,6 +947,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 60. `node --test test/tool-duration.test.mjs`
 61. `node --test test/guard-vacuity.test.mjs`
 62. `node --test test/ticker-lifecycle.test.mjs`
+63. `node --test test/snapshot-read.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1496,10 +1497,37 @@ history 记 `dedupedFact`。同时补上 `associationsFor()` 里漏掉的 `valid
    `noTestCtx→GREEN(bad)` / `stripped→RED 1` / `minimal→RED 1`。
 
 修完之后真实基线是 6/10，剩下 4 条各有成因（自报计数、没有能造出「写一半」的用例、缓存用例只改内存不清磁盘、
-变异体与守卫不匹配），逐条补到 **10/10（空洞率 0）**。套件里现在有一条比 MKR 更重要的自检：
+变异体与守卫不匹配），逐条补到 **10/10（空洞率 0）**；第 47 轮又追加 `snapshot-window-off`
+（把 `readJsonl` 的窗口命中分支改成 `if (false && …)`，配 `test/snapshot-read.test.mjs`），
+当前 **12/12（空洞率 0）**。套件里现在有一条比 MKR 更重要的自检：
 **复制包后写一个必然抛错的探针测试，跑它必须变红** —— 通道坏了会给出「10/10 全绿」，看起来像守卫很好。
 
 一句话总结这一轮：**「测试通过」不是证据，「把代码改坏它还能红」才是；而测量这件事的工具本身也要先被测量。**
+
+### 2.30 第 47 轮：同一份快照里不许出现两个时刻的数字
+
+先说结论：`buildState()` 一次会读同一份账本 3–5 遍（`triage` 读 evidenceLedger、`selfAudit` 读 recallHits、
+各模块各读 gates），而版本戳缓存只在「文件一个字节都没变」时才命中。于是只要文件在这几次读**之间**被写一下，
+同一份快照里就会同时出现两个时刻的数字 —— 面板显示「闸门 40 次」，自检小节显示「41 次」，两个数各自都对，
+合起来就是错的。这直接违反 A-DSH98（一个系统对同一个问题只能有一个答案），而且**不报错、不告警**。
+
+修法是加一个「只读窗口」而不是加锁：`store.js` 导出 `withReadSnapshot(fn)`，窗口里每个账本只读一次；
+`buildState()` 改成 `return withReadSnapshot(() => collectState(stateRoot, config))`。为什么不是加锁：
+
+- 加锁解决的是「两个写入者互相覆盖」，实测在写侧是昂贵的（第 40 轮：2.0s → 20.5s）；
+- 这里要解决的是「一个读者在一次推理里看到两个时刻」，加锁既解决不了（读者不加锁也能读到不同时刻），
+  也会把只读面板拖成写者；
+- 窗口缓存按「一次调用」命中，与 mtime 无关，所以窗口内的答案是同一份**字节**，不是同一份「大概没变」。
+
+五个边界都钉了守卫（`test/snapshot-read.test.mjs`，6 条）：窗口内改写文件答案不变、窗口外能读到新值、
+嵌套窗口复用外层（内层不许提前关掉外层的窗口）、返回的行是隔离副本（调用方改行不污染缓存）、
+「刚才还不存在」这个空账本答案在窗口内也要保持一致 —— 最后这条最容易被写漏：空账本如果不登记，
+窗口内文件刚好被建成时，同一个推理就会从「0 条」跳到「1 条」。
+
+同轮还修了一处**静默降级**：`work/tools/.secrets/` 整个目录在某次中断后消失，而 `release.mjs` 照样发布成功
+（凭据落到了 git 凭据助手 `!gh auth git-credential`）。能发版，但没有任何一行输出提到「密文不在了」——
+这比失败更危险，因为它让人继续相信凭据链完好。现在 `resolveToken()` 在密文文件不存在时会打印一行注意，
+并把「GCM 在本机已失效」这条已经过期的注释改成事实（本机凭据来自 gh CLI keyring，但不能只靠它）。
 
 ### 覆盖守卫（verify-coverage，2026-11-30）
 

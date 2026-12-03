@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-03T08:09:36.477Z｜文件 22 个｜导出 149 个
+生成时间：2026-12-03T17:58:39.469Z｜文件 22 个｜导出 150 个
 
 ## 速查表（按文件）
 
@@ -127,7 +127,7 @@
 | `lib/core/selfaudit.js` | `auditReminder` | `result, { maxItems = 3 } = {}` | null \| 变量 lines |  |
 | `lib/core/selfaudit.js` | `renderAudit` | `result` | 变量 lines |  |
 | `lib/core/selfaudit.js` | `selfAudit` | `stateRoot, opts = {}` | boolean \| 需读源码 \| 对象字面量 \| { ts, checks, score, verdict, stateFiles } |  |
-| `lib/core/state.js` | `buildState` | `stateRoot, config = {}` | 对象字面量 \| 对象 |  |
+| `lib/core/state.js` | `buildState` | `stateRoot, config = {}` | 调用 withReadSnapshot(() => collectState(stat(…) |  |
 | `lib/core/store.js` | `appendJsonl` | `file, record` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `at` | `stateRoot, ...parts` | 变量 path |  |
 | `lib/core/store.js` | `clearReadCache` | `（无）` | 无 return（可能抛异常或纯副作用） |  |
@@ -150,6 +150,7 @@
 | `lib/core/store.js` | `withLock` | `stateRoot, fn` | 调用 withLockPath(path.join(stateRoot, ".lock(…) |  |
 | `lib/core/store.js` | `withLockPath` | `lock, fn` | { ran, false, reason } \| { ran, true, value } | 是 |
 | `lib/core/store.js` | `withLockRetry` | `lock, fn, { tries = 10, waitMs = 50 } = {}` | 数组（变量名 result） |  |
+| `lib/core/store.js` | `withReadSnapshot` | `fn` | 调用 fn()(…) |  |
 | `lib/core/store.js` | `writeAtomic` | `file, text` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `writeAtomicStats` | `（无）` | 对象字面量 |  |
 | `lib/core/store.js` | `writeJson` | `file, value` | 无 return（可能抛异常或纯副作用） | 是 |

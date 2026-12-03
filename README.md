@@ -338,7 +338,7 @@ node -p "require('./lib/core/state.js') && 'disk-ok'"
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 62 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 63 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
@@ -371,7 +371,7 @@ node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序�
 node test/panel-behavior.test.mjs        # 面板前端真执行，43 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，4 条（浅色覆盖 / 深色默认 / 状态色走变量）
 node --test test/contract.test.mjs        # 对外承诺守卫，7 条（README/design 不许写死自检项数 / 描述与实现同口径 / 建议文本不许混历史 / manifest 的 inject 覆盖实际用到的服务）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（149 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（150 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
@@ -390,6 +390,17 @@ npm run install -- --check          # profile 登记体检查（不写盘）
 
 `s4` 是覆盖审计的产物：之前 `autonomy_goal` 与 `webServer` 在测试里出现 **0 次**，模块 7 的主接口没被断言过。写它时立刻抓到一个真缺陷：`reportEvery=3` 被 `Math.max(5, …)` 静默抬到 5 —— 配置写了但不生效，且没有任何提示。已改为精确执行。
 
+### 一次快照 = 一次只读（第 47 轮）
+
+`buildState()` 会读同一份账本好几遍（triage 读 evidenceLedger、自检读 recallHits、各模块读 gates）。
+只要文件在这几次读之间被写一下，同一份快照里就会出现两个时刻的数字 —— 面板「闸门 40 次」与自检「41 次」并存，
+各自都对、合起来是错的，而且不报错。现在整个快照包在 `withReadSnapshot()` 窗口里：窗口内每份账本只读一次，
+`mtime` 变不变都不影响，答案永远是同一份字节；窗口外的读取仍然读最新内容。
+
+```bash
+node --test test/snapshot-read.test.mjs   # 6 条：窗口内不变 / 窗口外更新 / 嵌套复用 / 副本隔离 / 空账本一致
+```
+
 ### 变异测试：守卫自己也会撒谎（第 46 轮）
 
 上面 61 步里有一大半是「读源码 → 断言某个字符串/结构在」。这类守卫的失效模式不是变红，
@@ -404,7 +415,7 @@ npm run install -- --check          # profile 登记体检查（不写盘）
   `confirmed` 的样本门槛 `< 6` → `< 1`、白名单里删掉 `"supersede"`。
 - 流程：整包逐项复制到 `.test-tmp/vacuity/<id>` → 注入一处变异 → 跑对应守卫 → **必须 exit≠0**。
   未变异的副本先跑一遍作基线，否则红可能是环境问题。
-- 指标 `MKR = killed / total`，当前 **10/10**（空洞率 0）。挂在 verify 链里，红了就是有守卫在空转。
+- 指标 `MKR = killed / total`，当前 **12/12**（空洞率 0）。挂在 verify 链里，红了就是有守卫在空转。
 
 **这套东西第一版给出了 10/10 全绿 —— 而那是假的。** 单点探针发现 `no-fsync` 那条
 `COPY_HAS_MUTANT true / COPY_HAS_FSYNC false` 但守卫仍然 6/6 通过。继续追下去才发现更深的一层：

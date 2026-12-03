@@ -20,7 +20,9 @@
  *
  * 凭据顺序（A-DSH17 / A-085）：GH_TOKEN → token.enc(DPAPI) → 明文 token.json → GCM。
  * token.enc 绑定当前 Windows 用户；明文仅过渡 fallback，全链验证后删除。
- * GCM 在本机已失效（credential-manager is not a git command），不能只靠它。
+ * 本机 git 凭据来自 gh CLI keyring（credential.https://github.com.helper = !gh auth git-credential），
+ * 但**不能只靠它**：它依赖交互环境与 keyring 会话，密文才是可复现的显式凭据。
+ * 也因此「密文不见了」不能静默降级 —— 见 resolveToken() 里的告警。
  * token 绝不打印、不写进 .git/config。
  */
 import { execFileSync } from "node:child_process";
@@ -109,6 +111,12 @@ function resolveToken() {
   // DPAPI 密文优先：绑定当前用户，复制到别处解不开。
   const enc = readProtectedToken(path.join(dev, "token.enc"));
   if (enc) return enc;
+  // 密文不在就必须说出来。v0.3.59 发布时整个 .secrets 目录已不存在，凭据静默落到了
+  // git credential fill（gh keyring）—— 版本照样发出去了，没人看见「冗余凭据没了」。
+  // 静默降级比失败更危险：它会让人以为凭据链完好。
+  if (!fs.existsSync(path.join(dev, "token.enc"))) {
+    console.warn(`• 注意：没有 token.enc（${dev}）—— 回落到明文或 git 凭据助手；要恢复密文请跑 scripts/rotate-token.mjs`);
+  }
   const plain = path.join(dev, "token.json");
   if (fs.existsSync(plain)) {
     try {
