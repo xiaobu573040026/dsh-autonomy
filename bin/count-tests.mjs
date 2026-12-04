@@ -295,6 +295,18 @@ export function readmeClaims(src) {
   return out;
 }
 
+/**
+ * README 正文里「N 个工具 × M 类垃圾参数」形态的 N（当前规模口径）。
+ *
+ * 为什么单独抽成纯函数：fixReadme ④ 会改这个 N，checkDocs 也必须用同一个
+ * 判据 check 它，否则 fix/check 不对称 —— --fix 改对了 --check 也发现不了
+ * 被人手改回旧值。守卫测试直接 import 本函数做变异自检，防止判据被手删。
+ * 「8 个工具注册失败只 warn」是历史事故叙述（不是 × 形态），刻意不纳入。
+ */
+export function toolCountXClaims(src) {
+  return [...String(src).matchAll(/(\d+)\s*个工具\s*×/g)].map((m) => Number(m[1]));
+}
+
 /** 把 README 命令表里的断言数按实测更新。 */
 function fixReadme(data, scenarioRows) {
   const file = path.join(ROOT, "README.md");
@@ -525,6 +537,14 @@ export function checkDocs(data) {
   for (const m of readme.matchAll(/##\s*(\d+)\s*个工具速查/g)) {
     if (Number(m[1]) !== data.tools) {
       problems.push(`README: 标题写「${m[1]} 个工具速查」，实际 ${data.tools} 个`);
+    }
+  }
+  // fixReadme ④ 会改「N 个工具 × M 类垃圾参数」里的 N，checkDocs 以前不 check 它 ——
+  // fix/check 不对称：--fix 改完 --check 也发现不了被人手改回旧值。这里补齐。
+  // 注意「8 个工具注册失败只 warn」是历史事故叙述，不是当前规模，刻意不纳入判据。
+  for (const n of toolCountXClaims(readme)) {
+    if (n !== data.tools) {
+      problems.push(`README: 「${n} 个工具 ×」与实际 ${data.tools} 个不一致`);
     }
   }
 

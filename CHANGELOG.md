@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.63] — 2026-12-04
+
+- 第 48 轮：runtime-readonly 版本死锁正解（纯本地 semver，不联网查 tag）；count-tests fix/check 对称（toolCountXClaims 纯函数 + 行为变异守卫）
+
 ## [0.3.62] — 2026-12-03
 
 - 第 47 轮补丁：consistency() 也排除已推翻锚点（同类漏过滤第 5 处），面板「可能冲突的锚点」从 8 对归 0；变异套件 MKR 12/12

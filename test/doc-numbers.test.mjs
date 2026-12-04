@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { toolCountXClaims, collect, checkDocs } from "../bin/count-tests.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, "..");
@@ -110,6 +111,34 @@ test("docs/design.md 不许再手写规模数字（数字由脚本生成，写�
       `design.md 里写「**${claimed} 步**」，实际 verify 链 ${actual} 步（改用 count-tests:steps 标记块）`,
     );
   }
+});
+
+test("count-tests 的 fix/check 对称：「N 个工具 ×」必须被 checkDocs 抓到（变异自检）", () => {
+  // 第 48 轮事故：fixReadme ④ 会改 README 里「11 个工具 × 9 类垃圾参数」的 11，
+  // 但 checkDocs 只 check 了「外加 N 个工具」和「## N 个工具速查」——把手改回
+  // 旧值 99 后 --check 依然绿。这里做行为级变异：真改 README → 调 checkDocs →
+  // 必须报错 → finally 恢复。只钉源码字符串会重蹈第 38/40 轮「注释骗判据」的覆辙。
+  const readmeFile = path.join(pkgRoot, "README.md");
+  const original = fs.readFileSync(readmeFile, "utf8");
+  const data = collect();
+
+  assert.deepEqual(checkDocs(data), [], "基线就应该一致（否则先修文档）");
+  const claims = toolCountXClaims(original);
+  assert.ok(claims.length >= 1, "README 里应当存在「N 个工具 ×」形态，否则这条守卫失去样本");
+
+  try {
+    const mutated = original.replace(/(\d+)(\s*个工具\s*×)/, (all, num, tail) => `99${tail}`);
+    assert.notEqual(mutated, original, "变异没命中：替换正则失效了");
+    fs.writeFileSync(readmeFile, mutated, "utf8");
+    const problems = checkDocs(data);
+    assert.ok(
+      problems.some((p) => p.includes("个工具 ×") && p.includes("99")),
+      `把 README 改成「99 个工具 ×」后 checkDocs 没报错：${JSON.stringify(problems)}`,
+    );
+  } finally {
+    fs.writeFileSync(readmeFile, original, "utf8");
+  }
+  assert.equal(fs.readFileSync(readmeFile, "utf8"), original, "变异测试必须还原 README");
 });
 
 test("count-tests 的全局校验必须通过（README / design.md 里的数字与实测一致）", () => {

@@ -115,5 +115,29 @@ test("发布脚本同步源包版本，源包与发布副本版本一致（找�
   ];
   const pair = candidates.find(([a, b]) => fs.existsSync(a) && fs.existsSync(b));
   if (!pair) return;
-  assert.equal(readJson(pair[0]).version, readJson(pair[1]).version, "junction 指向的源包版本与发布副本版本不一致");
+  const sourceV = String(readJson(pair[0]).version);
+  const copyV = String(readJson(pair[1]).version);
+
+  // 职责分离（A-212 死锁正解，第 48 轮）：
+  //   release.mjs 只在 stage === "released" 时同步源包版本，push 失败走 released-partial
+  //   时故意不写源包（防止把没发出去的版本号亮给 junction 真宿主）。若这里死钉「源包
+  //   版本 === 副本版本」，失败重跑就永远卡在校验阶段，连幂等补齐的机会都没有 —— 这是
+  //   v0.3.60 实际踩到的死锁。
+  //   本守卫只抓真正危险的一侧：源包「领先」副本（未发布就先显示新号 = A-151 回归）。
+  //   「发布成功后源包没同步」那一侧交给远端独立复核（verify-v0xxx.mjs 本就 check
+  //   源包/副本版本相等），不在这里用 git ls-remote 联网查 tag —— 本机 github.com:443
+  //   TLS 不通，联网判据只会让每次 verify 白等 8 秒还判断错。
+  const cmp = (a, b) => {
+    const pa = String(a).split(".").map(Number);
+    const pb = String(b).split(".").map(Number);
+    for (let i = 0; i < 3; i += 1) {
+      if ((pa[i] ?? 0) > (pb[i] ?? 0)) return 1;
+      if ((pa[i] ?? 0) < (pb[i] ?? 0)) return -1;
+    }
+    return 0;
+  };
+  assert.ok(
+    cmp(sourceV, copyV) <= 0,
+    `源包版本 ${sourceV} 领先发布副本 ${copyV}：还没发布（或 push 失败）就把新号亮给 junction 真宿主了（A-212/A-151）`,
+  );
 });
