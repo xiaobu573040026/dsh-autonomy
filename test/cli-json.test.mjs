@@ -41,7 +41,8 @@ function makeState() {
 
 const stateDir = makeState();
 test.after(() => {
-  fs.rmSync(path.join(PKG_ROOT, ".test-tmp"), { recursive: true, force: true });
+  // 只删自己的唯一目录，不删整个 .test-tmp 根 —— 并发测试文件会互相删。
+  fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
 function runJson(args) {

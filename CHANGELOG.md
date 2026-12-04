@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.64] — 2026-12-04
+
+- 第 49 轮补丁：修复并发测试 teardown 删共享 .test-tmp 根导致的 ENOTEMPTY 竞态；新增 tmp-isolation 守卫
+
 ## [0.3.63] — 2026-12-04
 
 - 第 48 轮：runtime-readonly 版本死锁正解（纯本地 semver，不联网查 tag）；count-tests fix/check 对称（toolCountXClaims 纯函数 + 行为变异守卫）

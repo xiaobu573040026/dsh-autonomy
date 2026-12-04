@@ -46,7 +46,9 @@ function makeState() {
 
 const stateDir = makeState();
 test.after(() => {
-  fs.rmSync(path.join(PKG_ROOT, ".test-tmp"), { recursive: true, force: true });
+  // 只删自己的唯一目录，不删整个 .test-tmp 根 —— node --test 各文件并发跑，
+  // 删根会把别的测试文件正在写的目录一起删掉（Windows 上表现成 ENOTEMPTY）。
+  fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
 // 造一批真实数据：一条锚点、一条未决假设、一个目标、一次工具观测。
