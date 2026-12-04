@@ -13,6 +13,7 @@
 // 业界依据：变异测试（Jia & Harman 2010 的 mutation testing 综述）、Stryker 的 mutation score、
 // 以及 SRE 的「熔断器必须在真实故障下断开」——「看起来有守卫」不是证据，「故障时它会响」才是。
 import test from "node:test";
+import { MUTANTS } from "./vacuity-variants.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -39,105 +40,7 @@ function cleanEnv(base = process.env) {
  * 变异体：每一处都是「本插件真实踩过、或明确禁止回退」的语义。
  * `from` 必须在被测文件中唯一出现 —— 否则变异不唯一，测出来的红/绿都不可信。
  */
-const MUTANTS = [
-  {
-    id: "no-fsync",
-    why: "第 45 轮结论：不 fsync 就可能「名字是新的、内容是空的」。删掉 fsync 必须让耐久性守卫变红。",
-    file: "lib/core/store.js",
-    from: "fs.fsyncSync(fd);",
-    to: "/* fs.fsyncSync(fd); -- vacuity mutant */",
-    guard: "test/durability.test.mjs",
-  },
-  {
-    id: "no-size-check",
-    why: "落盘字节数校验删掉后，「写一半」会被当成成功。",
-    file: "lib/core/store.js",
-    from: "if (landed !== expectedBytes) {",
-    to: "if (false && landed !== expectedBytes) {",
-    guard: "test/durability.test.mjs",
-  },
-  {
-    id: "weak-waspresent",
-    why: "第 40 轮：wasPresent 退回只看 stamp，rename 空窗里账本会被读成 0 行。",
-    file: "lib/core/store.js",
-    from: "const wasPresent = stamp !== null || jsonlCache.has(file);",
-    to: "const wasPresent = stamp !== null; // vacuity mutant",
-    guard: "test/write-concurrency.test.mjs",
-  },
-  {
-    id: "stamp-no-ctime-ino",
-    why: "第 39 轮：版本戳少了 ctimeMs/ino，同毫秒同大小改写会读到旧内容。",
-    file: "lib/core/store.js",
-    from: "return `${st.mtimeMs}:${st.size}:${st.ctimeMs}:${st.ino}`;",
-    to: "return `${st.mtimeMs}:${st.size}`; // vacuity mutant",
-    guard: "test/read-staleness.test.mjs",
-  },
-  {
-    id: "catalog-cache-always-hit",
-    why: "catalog 缓存恒命中 ⇒ 工具账本永远读到旧值，卫生守卫必须发现。",
-    file: "lib/core/catalog.js",
-    from: "if (meta.stamp === stamp) return cached;",
-    to: "if (meta.stamp === stamp || true) return cached; // vacuity mutant",
-    guard: "test/catalog-hygiene.test.mjs",
-  },
-  {
-    id: "weak-confirmed-gate",
-    why: "第 46 轮：3/n 门槛被打回 n=1，「只试一次就断言能力不存在」会重新通过。",
-    file: "lib/core/gate.js",
-    from: 'if (verdict === "confirmed" && closeSamples.length < 6) {',
-    to: 'if (verdict === "confirmed" && closeSamples.length < 1) { // vacuity mutant',
-    guard: "test/evidence-strength.test.mjs",
-  },
-  {
-    id: "drop-supersede-from-whitelist",
-    why: "第 46 轮：白名单漏掉 supersede 就又变成死代码 —— 声明与行为矛盾。",
-    file: "lib/tools.js",
-    from: 'autonomy_anchor: Object.freeze(["write", "merge", "list", "render", "refs", "supersede"]),',
-    to: 'autonomy_anchor: Object.freeze(["write", "merge", "list", "render", "refs"]), // vacuity mutant',
-    guard: "test/action-parity.test.mjs",
-  },
-  {
-    id: "associate-superseded",
-    why: "第 46 轮：associationsFor 不过滤 validUntil，被推翻的锚点会重新进候选。",
-    file: "lib/core/anchors.js",
-    from: "if (anchor.validUntil) continue;",
-    to: "if (false && anchor.validUntil) continue; // vacuity mutant",
-    guard: "test/merge-semantics.test.mjs",
-  },
-  {
-    id: "durations-unbounded",
-    why: "耗时样本不设上限 ⇒ tools.json 无界增长（正是第 37 轮那条写放大的同类）。",
-    file: "lib/core/catalog.js",
-    from: ".slice(-20);",
-    to: ".slice(-2000); // vacuity mutant",
-    guard: "test/tool-duration.test.mjs",
-  },
-  {
-    id: "no-shard-filter",
-    why: "读锚点时不排除 validUntil，冲突检测会把失效结论当现行结论（第 46 轮实测的 8 对冲突就是这么来的）。",
-    file: "lib/core/anchors.js",
-    from: "export function factConflicts(stateRoot) {\n  const anchors = loadAnchors(stateRoot).filter((row) => !row.validUntil);",
-    to: "export function factConflicts(stateRoot) {\n  const anchors = loadAnchors(stateRoot); // vacuity mutant",
-    // 这个变异落在 factConflicts 里，只有 contradictions 守卫读这条路径。
-    guard: "test/contradictions.test.mjs",
-  },
-  {
-    id: "ticker-resurrect",
-    why: "startStateTicker 只判 stateTicker 不判 disposed ⇒ 清理后下一次请求把 ghost ticker 重新启动，清理等于没做（第 46 轮实测踩到的那条）。",
-    file: "lib/index.js",
-    from: "if (stateTicker || stateTickerDisposed) return;",
-    to: "if (stateTicker) return; // vacuity mutant",
-    guard: "test/ticker-lifecycle.test.mjs",
-  },
-  {
-    id: "snapshot-window-off",
-    why: "withReadSnapshot 开着但 readJsonl 不查窗口 ⇒ 同一份快照仍可能读到两个时刻（第 47 轮修的那条），守卫必须抓得住。",
-    file: "lib/core/store.js",
-    from: "if (readSnapshot && readSnapshot.has(file)) {",
-    to: "if (false && readSnapshot.has(file)) { // vacuity mutant",
-    guard: "test/snapshot-read.test.mjs",
-  },
-];
+
 
 function copyPackage(dst) {
   fs.rmSync(dst, { recursive: true, force: true });

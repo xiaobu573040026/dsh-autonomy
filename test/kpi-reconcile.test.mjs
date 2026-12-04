@@ -35,17 +35,20 @@ function tempState(rows) {
   return dir;
 }
 
+// 第 50 轮改了判别性 pin 的口径：`EXIT` / `EOF` / `ELF` 这类全大写缩写是简称不是量值
+// （`test/fidelity-ruler.test.mjs` 现在逐条钉着这一点），所以这里的「有凭据」样本
+// 换成真正指向一次观测的地址。用 EXIT 会让本文件与那条守卫互相打脸。
 const LEDGER = [
   // ① callId 凭据：最强，账本里写着是靠哪一次调用认领的
-  { tool: "pwsh", outcome: "error", pins: ["EXIT"], coveredBy: "A-001", coveredVia: "callId", callId: "c1" },
+  { tool: "pwsh", outcome: "error", pins: ["0xdeadbeef"], coveredBy: "A-001", coveredVia: "callId", callId: "c1" },
   // ② pins 凭据：账本里写着命中了哪些词
-  { tool: "ops_bash", outcome: "error", pins: ["EXIT"], coveredBy: "A-002", coveredVia: "pins", coveredPins: ["EXIT"] },
+  { tool: "ops_bash", outcome: "error", pins: ["0xdeadbeef"], coveredBy: "A-002", coveredVia: "pins", coveredPins: ["0xdeadbeef"] },
   // ③ 历史标记（没有 coveredVia）：按当前尺子重判 → 算硬覆盖，但账本没记凭据
-  { tool: "pwsh", outcome: "error", pins: ["EXIT"], coveredBy: "A-003" },
+  { tool: "pwsh", outcome: "error", pins: ["0xdeadbeef"], coveredBy: "A-003" },
   // ④ 历史标记 + 只有通用词 → 不算硬覆盖
   { tool: "pwsh", outcome: "error", pins: ["必须"], coveredBy: "A-004" },
-  // ⑤ 压根没覆盖
-  { tool: "ops_bash", outcome: "ok", pins: ["EXIT"] },
+  // ⑤ 压根没覆盖；ok 但要带判别性量值才算不可压（否则会被第 50 轮的重判判成 stale）
+  { tool: "ops_bash", outcome: "ok", pins: ["0xdeadbeef"], head: "SEGV at 0xdeadbeef" },
 ];
 
 /** 本文件自己的重算：只用字面口径，不调 computeKpi。 */
@@ -85,9 +88,9 @@ test("「按当前尺子重判」的那些行，凭据必须能被当场看到�
     const kpi = computeKpi(dir, { persist: false });
     const words = kpi.coverage.legacyRejudgedWords ?? [];
     assert.ok(words.length > 0, "没报出重判命中的词 —— 「有凭据」就成了没法追问的断言");
-    const exit = words.find((row) => row.word === "EXIT");
-    assert.ok(exit, `重判词里应有 EXIT，实际：${JSON.stringify(words)}`);
-    assert.equal(exit.count, 1, "EXIT 只应出现在第 ③ 行一次");
+    const strong = words.find((row) => row.word === "0xdeadbeef");
+    assert.ok(strong, `重判词里应有 0xdeadbeef，实际：${JSON.stringify(words)}`);
+    assert.equal(strong.count, 1, "只有第 ③ 行是「按当前尺子重判」的，⑥ 有 coveredVia 的行不算重判");
     assert.ok(!words.some((row) => row.word === "必须"), "通用词不该被算成重判凭据");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.65] — 2026-12-04
+
+- 第 50 轮：结论保真度分母缺陷修掉（3.6% → 32.4%，按错误类别显式覆盖）；变异体必须交代来历（anchorId/anchorNote 两列 + 4 条守卫）；Windows 上 rmSync 的 EPERM 用重试区分瞬时占用；verify 66 步 / 63 文件 / 555 用例 / 157 导出
+
 ## [0.3.64] — 2026-12-04
 
 - 第 49 轮补丁：修复并发测试 teardown 删共享 .test-tmp 根导致的 ENOTEMPTY 竞态；新增 tmp-isolation 守卫

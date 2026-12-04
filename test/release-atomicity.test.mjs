@@ -27,7 +27,10 @@ const REAL_TOKEN_STORE = path.join(PKG_ROOT, "scripts", "token-store.mjs");
 const hasScripts = fs.existsSync(REAL_RELEASE_SCRIPT) && fs.existsSync(REAL_PUSH_UTIL) && fs.existsSync(REAL_TOKEN_STORE);
 
 function rmrf(p) {
-  fs.rmSync(p, { recursive: true, force: true });
+  // Windows 上 git 子进程退出后句柄不是立即释放的：第 50 轮在副本里连跑两次 verify 时，
+  // 第一次收尾的 rmSync 撞上 EPERM（EEXIST 同族），目录里其实已经空了。
+  // 加 maxRetries/retryDelay 把「瞬时占用」和「真的删不掉」区分开：5×200ms 还不行就照原样抛。
+  fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 function readJson(p) {
   return JSON.parse(fs.readFileSync(p, "utf8"));

@@ -3,11 +3,12 @@
 这份表是 `node bin/count-tests.mjs --fix` 生成的。
 手改会在下一次生成时被覆盖；数字过期请改脚本的统计口径，或改测试本身。
 
-- 测试文件：**61** 个，用例合计 **538** 条
+- 测试文件：**63** 个，用例合计 **555** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**64** 步
+- `npm run verify` 链：**66** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**150** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**157** 个（由 `bin/api-report.mjs` 生成）
+- 本机跑不起来、没纳入统计：**1** 个（`vacuity-variants.mjs` —— 那是环境问题，不是不存在）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -33,6 +34,7 @@
 | `test/error-freshness.test.mjs` | 6 | 静态 |
 | `test/error-text.test.mjs` | 4 | 静态 |
 | `test/evidence-strength.test.mjs` | 8 | 静态 |
+| `test/fidelity-ruler.test.mjs` | 13 | 静态 |
 | `test/freshness.test.mjs` | 9 | 静态 |
 | `test/fuzz-state.test.mjs` | 28 | 实跑 |
 | `test/gate-observational.test.mjs` | 9 | 静态 |
@@ -73,9 +75,10 @@
 | `test/tools-robust.test.mjs` | 8 | 静态 |
 | `test/triage.test.mjs` | 17 | 静态 |
 | `test/uptime.test.mjs` | 7 | 静态 |
+| `test/vacuity-anchored.test.mjs` | 4 | 静态 |
 | `test/verify-coverage.test.mjs` | 6 | 静态 |
 | `test/write-concurrency.test.mjs` | 8 | 静态 |
-| **合计（不含场景脚本）** | **538** | |
+| **合计（不含场景脚本）** | **555** | |
 
 | 场景脚本 | 实跑断言数 |
 | --- | --- |

@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-03T17:58:39.469Z｜文件 22 个｜导出 150 个
+生成时间：2026-12-04T22:39:36.694Z｜文件 22 个｜导出 157 个
 
 ## 速查表（按文件）
 
@@ -62,10 +62,14 @@
 | `lib/core/driver.js` | `setObjective` | `stateRoot, input` | 数组（变量名 rows） \| 变量 match \| 数组 \| 变量 saved | 是 |
 | `lib/core/driver.js` | `tick` | `stateRoot, execution, options = {}` | 调用 mutateSteps(stateRoot, (steps) => {(…) \| { due, stalled, count, sinceReport, active, readonlyStreak } |  |
 | `lib/core/driver.js` | `updateObjective` | `stateRoot, id, patch` | null \| 数组（变量名 rows） \| 变量 saved | 是 |
+| `lib/core/economics.js` | `classCoverFor` | `row, classes` | null \| 变量 hit |  |
 | `lib/core/economics.js` | `computeKpi` | `stateRoot, { persist = true } = {}` | 对象 | 是 |
 | `lib/core/economics.js` | `decideCompression` | `stateRoot, input` | { recorded, false } \| { pins, recorded, false } \| { pins, recorded, true } | 是 |
+| `lib/core/economics.js` | `isLiveDebt` | `row` | boolean \| 需读源码 |  |
+| `lib/core/economics.js` | `loadCoveredClasses` | `stateRoot` | 对象字面量 \| 对象 |  |
 | `lib/core/economics.js` | `loadKpi` | `stateRoot` | 调用 computeKpi(stateRoot, { persist: false }(…) |  |
 | `lib/core/economics.js` | `markCovered` | `stateRoot, { callId, pins, anchorId }` | 变量 row \| 对象字面量 \| 变量 touched \| { touched, weakOnly } |  |
+| `lib/core/economics.js` | `markErrorClassCovered` | `stateRoot, classes, anchorId` | { covered, ignored, wanted } \| { covered, ignored } | 是 |
 | `lib/core/economics.js` | `renderKpi` | `stateRoot` | 变量 lines |  |
 | `lib/core/gate.js` | `auditGate` | `stateRoot, entry` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/gate.js` | `compactPending` | `stateRoot, { keepClosed = 200 } = {}` | null \| 数组 \| 对象 | 是 |
@@ -83,9 +87,10 @@
 | `lib/core/gate.js` | `validityOf` | `row` | { from, until, open } |  |
 | `lib/core/judge.js` | `associationScore` | `a, b` | { score, signals, related, sharedTriggers } |  |
 | `lib/core/judge.js` | `canonicalToolName` | `name` | 变量 TOOL_ALIASES \| 变量 bare \| 变量 raw |  |
+| `lib/core/judge.js` | `classifyFailure` | `text` | null \| 变量 name |  |
 | `lib/core/judge.js` | `classifyResult` | `execution, result` | { outcome, signals, text, bytes, exitCode } \| { outcome, signals, text, bytes, exitCode, code } |  |
 | `lib/core/judge.js` | `commandDigest` | `execution, limit = 400` | string \| 变量 text |  |
-| `lib/core/judge.js` | `compressible` | `input` | { compressible, false, reason, pins } \| { compressible, true, reason, pins } |  |
+| `lib/core/judge.js` | `compressible` | `input` | { compressible, false, reason, pins, errorClass } \| { compressible, true, reason, pins } \| { compressible, false, reason, pins, signals } \| { compressible, false, reason, pins } |  |
 | `lib/core/judge.js` | `discriminatingPins` | `pins` | 数组 |  |
 | `lib/core/judge.js` | `extractExitCode` | `text` | 变量 match \| undefined |  |
 | `lib/core/judge.js` | `gateLevel` | `input` | { level, reasons } |  |
@@ -93,6 +98,7 @@
 | `lib/core/judge.js` | `isCrossBoundary` | `execution` | boolean \| 变量 CROSS_BOUNDARY_NAMES |  |
 | `lib/core/judge.js` | `isDiscriminatingPin` | `pin` | boolean |  |
 | `lib/core/judge.js` | `isIrreversible` | `execution` | boolean \| 变量 IRREVERSIBLE_PATTERNS |  |
+| `lib/core/judge.js` | `isLatencyOnly` | `text` | 变量 signals |  |
 | `lib/core/judge.js` | `isProbeMiss` | `execution, text, outcome` | boolean \| 变量 PROBE_MISS |  |
 | `lib/core/judge.js` | `isSelfReporting` | `execution` | boolean \| 变量 SELF_REPORTING |  |
 | `lib/core/judge.js` | `isTextLike` | `execution` | boolean \| 变量 QUERY_LEAD \| 变量 SHELL_QUERY_LEAD |  |
@@ -102,6 +108,7 @@
 | `lib/core/judge.js` | `resultText` | `result` | { text, blocks, bytes } \| { text, result, blocks, bytes } \| 变量 direct \| 变量 inner |  |
 | `lib/core/judge.js` | `shouldReportProgress` | `step, everyN` | boolean \| 变量 step |  |
 | `lib/core/judge.js` | `suspiciousWords` | `text` | 数组 |  |
+| `lib/core/judge.js` | `unrebuildableSignals` | `text` | 数组 \| 变量 UNREBUILDABLE_SIGNALS |  |
 | `lib/core/kb.js` | `addNote` | `stateRoot, input` | { domain, section, entry } |  |
 | `lib/core/kb.js` | `digest` | `stateRoot, domain, budgetChars = 3000` | { text, chars, used, dropped, domains } |  |
 | `lib/core/kb.js` | `listDomains` | `stateRoot` | 变量 fs \| 数组 |  |

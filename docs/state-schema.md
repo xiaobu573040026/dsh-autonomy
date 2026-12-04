@@ -112,6 +112,8 @@
 | `coveredPins` | string[] | 命中的钉住条目 | — | `lib/core/economics.js` |
 | `coveredVia` | string[] | 覆盖路径 | — | `lib/core/economics.js` |
 | `pins` | string[] | 关联的钉住锚点 | — | `lib/core/economics.js` |
+| `errorClass` | string | 失败类别名（第 50 轮；判断题） | 见 `FAILURE_CLASSES` 24 类 | `lib/core/economics.js` |
+| `errorClassBackfilled` | boolean | 该字段是事后回填的，不是写入时判的（第 50 轮） | `true` 或缺省 | `work/tmp/backfill-errorclass-50.mjs` |
 
 ### 1.5 objectives.jsonl — 目标栈
 
@@ -316,6 +318,51 @@ profile 里的 `dsh-autonomy` 是指向该目录的 junction，真宿主 `/panel
 目录内只剩 `token.enc`（ACL 仅当前用户）。
 
 不在账本里：凭据本身从不进入 `.state/`；账本侧仍按第 33 轮脱敏规则抹成 `***`。
+
+## 2.10 结论保真度的分母与「按错误类别覆盖」（第 50 轮，2026-12-05）
+
+失效模式：KPI 的 `fidelity` 用 `total = rows.length` 当分母，而 `judge.js` 旧判据
+`pins.length > 0 → carries-numbers-or-constraints` 把「重跑即得的确定性输出」也登记成不可压
+（真实状态 4000 行里约 2459 行本就可压），于是保真度长期停在 3.6%，真欠账被噪声淹没。
+
+修法：
+
+1. `lib/core/judge.js` 的 `compressible()` 改成六级判据，顺序即优先级：
+   ① 失败类（`outcome` 为 error / suspicious-clean / truncated）→ `failure-evidence`，带 `errorClass`；
+   ② `textLike`（成功读取到的文件内容）→ `rebuildable-text`；
+   ③ `reversible !== false && isLatencyOnly()`（只有实测耗时、无判别量值）→ `rebuildable-latency`；
+   ④ `CONSTRAINT_PINS` 命中（必须 / 顺序 / 不变量 / offset…）或 `discriminatingPins(pins).length > 0` →
+      `carries-numbers-or-constraints`，带 `signals`；
+   ⑤ `reversible === false` → `not-rebuildable`；
+   ⑥ 其余 → `rebuildable-output`。
+2. `isDiscriminatingPin()` 增 `^[A-Z]{2,6}$ → false`：`EXIT` / `EOF` / `ELF` 这类缩写是简称不是量值。
+3. `lib/core/economics.js` 的 `isLiveDebt(row)` 用当前判据重判每一行；被判可压的行记为「作废」
+   （计入 `staleCount`），**不再进分母**，但行本身保留在账本里（不许删证据）。
+   重判时 `reversible` 取 `row.reason !== "not-rebuildable"` —— 不可重跑是登记时的事实，不能从文本反推。
+4. 新增 `covered-classes.json`（`LAYOUT.coveredClasses`）：键是 `FAILURE_CLASSES` 里的类别名，
+   值是 `{ anchorId, at }`。一条锚点显式声明「我解释了这一类错误的成因与修法」，则该类所有未覆盖行
+   都算硬覆盖。`autonomy_anchor` 的 `coversErrorClasses` 参数写入；拼错的类别名进 `ignored` 并当场回显，
+   不静默生效。
+
+`computeKpi()` 新增返回字段：`unpinnableTotal`（活跃分母）、`staleCount`（被重判作废的行数）、
+`coverage.byErrorClass` / `byPins` / `byCallId`。`evidence-ledger.jsonl` 的行新增 `errorClass`（失败类别名）
+与 `stale`（重判结果）。
+
+口径：`fidelity = 硬覆盖 / unpinnableTotal`，空库为 `null`（不是 0 —— 0 意思是「一条都没覆盖」，
+`null` 才是「还没有可统计的条目」）。第 50 轮实测从 3.6% 提到 31.9%：377 条来自类别覆盖、
+69 条来自 pin 命中。剩余 900 余条里，大头是带一次性量值的成功输出
+（写锚点等于把观测抄一遍，保持未覆盖是诚实的）。
+
+两条边界，都是实测后改的，写在这里免得下次又被同一处绊：
+
+- **`suspicious-clean` 不占分母**：它表示「看起来成功但措辞可疑」，这个信号有独立通道
+  （`tools.json` 的 outcome 计数 + 闸门），不该同时算成「删了重建不了的欠账」。
+  310 条里有 249 条 head 是正常输出（截图坐标、Service 目录、job 列表），重跑即得。
+  但不粗暴豁免：按 `ok` 重判后仍有 61 条含真实判别信号（`Error:` / `EISDIR`），照样进分母。
+- **errno 是判别性 pin 的例外**：全大写缩写（`EXIT` / `EOF` / `ELF`）不是量值，
+  但 `ENOENT` / `EACCES` / `EISDIR` 指向具体失败成因。`isDiscriminatingPin()` 用
+  `KNOWN_ERRNO`（45 个）先放行、再用 `^[A-Z]{2,6}$` 剔除缩写；一刀切会把 errno 也杀掉，
+  现有守卫 `test/coverage.test.mjs` 会立刻报红。
 
 ## 3. anchors/ — 锚点分片
 

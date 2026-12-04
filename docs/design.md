@@ -834,6 +834,30 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 **教训**：对账要**逐层**对 —— 总量对得上不代表凭据说得清；
 「有凭据」这种括注里的三个字，是最容易被自己糊弄过去的地方。
 
+## 2.32 第 50 轮续：变异体必须交代来历（MKR 的可信度问题）
+
+`test/guard-vacuity.test.mjs` 的 12 个变异体一直是我手工挑的。它测的是「守卫能不能抓住**我挑的**这些破坏」，
+不是「历史上踩过的缺陷都有人守」。这两件事差得很远：一旦某个缺陷修复时没留下可变异的锚点，
+下次同样的错误重犯，MKR 依然会报 12/12。
+
+完全自动生成变异体不现实 —— 那需要看懂「修复前/后」的语义差。可行的是让每个变异体
+**显式回答三个问题**，并把答案变成守卫的一部分：
+
+1. **这条变异对应哪一条教训**：`anchorId` 指向一条真实存在、`kind === "trap"`、未被 supersede 的锚点；
+   找不到就填 `null`，并在 `anchorNote` 里写清「第 N 轮修了什么」—— 不允许为了「看起来有出处」硬挂一条不相干的锚点。
+2. **它改的那行代码现在真的长这样吗**：`from` 必须逐字出现在目标文件里。代码改过而变异体没跟上，
+   变异体会变成空转（改的位置早就不存在，跑出来的「红」另有原因）。
+3. **它的守卫真的在 verify 链里跑吗**：否则变红了也没人看见。
+
+**结构改动**：变异体表从 `test/guard-vacuity.test.mjs` 抽到 `test/vacuity-variants.mjs`
+（数据与执行分离）。原因是新守卫要读同一张表，而 `import` 一个 `*.test.mjs` 会把里面注册的
+`test()` 再跑一遍，计数翻倍。
+
+**守卫**：`test/vacuity-anchored.test.mjs` 4 条 —— 字段显式存在、锚点真实且是 trap、`from` 仍在文件里、守卫在链里。
+
+**诚实边界**：这仍然不保证「所有历史缺陷都有变异体」。它保证的是「每个变异体都说得出
+自己从哪来」，以及「说不出来的那些必须写成 `null` + 具体轮次」。后者可审计，前者不可伪装。
+
 ## 3. 能力边界（诚实清单）
 
 
@@ -871,11 +895,12 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**61** 个，用例合计 **538** 条
+- 测试文件：**63** 个，用例合计 **555** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**64** 步
+- `npm run verify` 链：**66** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**150** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**157** 个（由 `bin/api-report.mjs` 生成）
+- 本机跑不起来、没纳入统计：**1** 个（`vacuity-variants.mjs` —— 那是环境问题，不是不存在）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -949,6 +974,8 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 62. `node --test test/ticker-lifecycle.test.mjs`
 63. `node --test test/snapshot-read.test.mjs`
 64. `node --test test/tmp-isolation.test.mjs`
+65. `node --test test/fidelity-ruler.test.mjs`
+66. `node --test test/vacuity-anchored.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1560,3 +1587,40 @@ history 记 `dedupedFact`。同时补上 `associationsFor()` 里漏掉的 `valid
 7. **真宿主长跑**（2026-11-30 部分补上：读数已可查，长跑本身仍需时间）：`lib/core/uptime.js` 把这件事变成三条可现算的读数 —— 事件时间跨度、事件/闸门条数、注册快照（`registration.json` 的写入时间与工具清单）。`node bin/autonomy.mjs uptime`、`autonomy_report` 第 7 节都直接读它；verdict 四档 `empty / short / unverified / ok`，`unverified` 的判据是「缺工具或快照超过 1 天」——这一档最有用：真实库跑出来是「11-29 10:08 写了 8 个工具，缺 triage/audit/report」，即真机当前跑的很可能还是旧 bundle。**统计不了的不填**：事件里没有 `sessionId`，所以「跨几个会话」这一项写成不填，不拿别的数冒充。历史记录：目前只验证了"加载成功 + 出事 + 修复后 223 条回归"与"修复版装回后 F3/F4/F9 在真宿主生效"。F10（工具注册）的判据现在由 `uptime` 直接算：`registration.json` 的 `ok` 是否覆盖期望的 **11** 个工具名 —— 11-29 那份快照只写了 8 个（缺 triage/audit/report）⇒ 真机很可能仍是旧 bundle。跨度已可测（真实库 30.1 小时），但「跨几个会话」仍缺 `sessionId`：事件里没这个字段，不拿别的数冒充。
 8. ~~**命名混淆未改**~~（2026-11-30 已改）：`hypotheses.jsonl` 更名 `evidence-ledger.jsonl` —— 它存的是每条不可压条目的判定账本（outcome / 信号 / 被谁覆盖），不是「未关闭的假设队列」（那个是 `pending.jsonl`）。旧名字把两件事混成一个词，我自己就曾拿它当假设队列读、统计全部算错（A-DSH60）。迁移由 `migrateLegacyFiles()` 在宿主启动与 CLI 入口各跑一次：新文件不存在就 rename；两份并存（换 bundle 前的窗口期，旧代码还在写旧名）就按整行去重合并后删旧文件 —— 跳过会留下两份各长的账本，比不改更糟。
 9. ~~**`abandoned` 不等于解决**~~（2026-11-30 已补复核通道）：`abandoned` 在语义上是诚实的（当时确实没有结论），问题在于它是个**只能进不能出的状态**。现在有三条通道：自检第 9 项 `abandoned-suspicious`（放弃时刻之后同工具成功 ≥3 次 → 可疑）、CLI `review`、以及 `reopenHypothesis()` 改判（只允许 `abandoned → refuted/confirmed`；旧 `resolution` 进 `history` 不删；`validFrom`/`validUntil` 保持原值不动 —— 改判改的是「现在怎么看」，不是改历史）。真实库实测：36 条 abandoned 里 **22 条「后来其实能用」**，原始错误多是 `Error: tool call aborted before dispatch`，之后同工具成功 786 次（ops_bash）/ 642 次（pwsh）—— 正是「把这一次失败写成这条路不通」。已全部改判 `refuted`，现在 `review` 报 0 条可疑。**仍未做**：`confirmed` 方向没有自动通道 —— 机器不能替人断言「这个能力真的不存在」。
+
+### 2.31 第 50 轮：结论保真度 3.6% 是采集缺陷放大了真缺陷
+
+先说结论：**3.6% 的分母 4000 行里，2459 行按插件自己的 `COMPRESSION_POLICY` 第 1 条
+（「命令与输出都在上下文里、重跑即得、确定性的结果」）本来就该压**；真正「删了重建不了」的约 1380 行。
+旧判据 `pins.length > 0 → carries-numbers-or-constraints` 把 `[exit code: 0]` 这种也算成欠账，
+等于用一把作废的尺子给自己打 3.6 分。
+
+诊断怎么做的（`work/tmp/diag-fidelity-50*.mjs` 六个脚本，原始输出全留）：
+
+- 4000 行**每一行都有 callId**，硬凭据通道齐全 —— 所以低分不是「没凭据」，是判据把不该留的留下了。
+- 只有 35.1% 的行带判别性 pin；带 pin 的行里 top20 词频是 `10000ms(65)`、`EXIT(52)`、`EOF(34)`、
+  `count=6(31)`、`ELF(30)` —— 全是超时配置、缩写、计数，没有一条是推理量值。
+- 按错误码聚类：866 条失败分成 16 类（`ssrf-blocked 93` / `exit-nonzero 74` / `syntax-error 68` /
+  `ls-cannot-access 61` / `edit-not-found 40` / `tool-timeout 35` / `git-error 29` / `fetch-failed 26`…），
+  补齐后 502 条可归类。于是「按类别覆盖」可行，而逐条文本重建不可行：718 个文本签名，
+  前 20 类只覆盖 28.6%，要覆盖 80% 需要 437 类。
+- 拒绝了一条最省事的路：自动拿 pin 和锚点正文做交集匹配。实测命中的样本是 `A-155` 的 `20ms`、
+  `A-077` 的 `10000ms`、`A-124` 的 `size:1` —— 全是配置值文本巧合，正是 2026-11-30 那批
+  「通用词抬高覆盖」的翻版。覆盖必须由锚点**显式声明**，不能由文本猜。
+
+修的过程中被抓出四个真缺陷，全部由已有守卫或场景抓到，不是我自检出来的：
+
+1. **纯大写缩写算判别量值**：`EXIT` / `EOF` / `ELF` 被提成 pin，还按 pin 认领覆盖。修：`^[A-Z]{2,6}$ → false`。
+2. **耗时豁免压掉了推理约束**：场景 3 的文本同时含 `offset 0x8`、`必须按顺序执行`、`3.2ms`；
+   `offset` 与 `必须` 在 `GENERIC_PINS` 里被剔除（那是「锚点能不能认领」的宽剔除），
+   只剩 `3.2ms` → 命中 latency 豁免 → 判可压。修：新增 `CONSTRAINT_PINS` 排在 latency 豁免之前。
+   教训：**判「能不能压」与判「锚点能不能认领」必须用两张表** —— 同一份通用词表在两边含义相反。
+3. **`isLiveDebt` 把 `reversible` 写死成 true**：所有 `not-rebuildable` 条目在重判时变成作废，
+   分母少算一整类真欠账（场景 3 报「期望 5 条实得 4 条」）。修：按 `row.reason` 回填。
+4. **理由名不能顺手改**：一度把 `carries-numbers-or-constraints` 改成 `carries-discriminating`，
+   而场景 3 的历史守卫钉的是对外契约名。修：只改判定条件，不改名字。
+
+最终 33.5% 的构成：414 条类别覆盖（10 条锚点显式声明 16 类错误中的 12 类）、58 条 pin 命中、2 条 callId。
+刻意**不声明** `exit-nonzero`：72 条 exit code ≠ 0 各自成因不同，一条泛锚点解释不了，
+硬认领会把「有锚点」变成「有借口」。剩余 967 条里 502 条是一次性量值的成功输出，
+写锚点等于把观测抄一遍 —— 保持未覆盖才是诚实的。
