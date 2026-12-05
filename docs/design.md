@@ -895,9 +895,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**63** 个，用例合计 **557** 条
+- 测试文件：**64** 个，用例合计 **561** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**66** 步
+- `npm run verify` 链：**67** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**157** 个（由 `bin/api-report.mjs` 生成）
 
@@ -975,6 +975,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 64. `node --test test/tmp-isolation.test.mjs`
 65. `node --test test/fidelity-ruler.test.mjs`
 66. `node --test test/vacuity-anchored.test.mjs`
+67. `node --test test/vacuity-coverage.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1718,3 +1719,19 @@ node bin/vacuity-candidates.mjs
 `node bin/count-tests.mjs --check` → **63 个测试文件 / 557 条用例 / verify 66 步 / 11 个工具 / 157 个导出**；
 `npm.cmd run verify` 全绿（1812 行日志，0 个 `✖`）；
 `MKR = 17/17`；`vacuity-anchored.test.mjs` 4/4；`judge-matrix.test.mjs` 19/19；`fidelity-ruler.test.mjs` 14/14。
+
+### 2.34 第 50 轮收口四：让「未消化」变成「判断」
+
+`bin/vacuity-candidates.mjs` 能列出「有 trap 锚点但没有变异体」的缺口（本轮 58 条 live trap 里 50 条），但它只负责列。列出来不等于决定了：同一批候选会一直悬着，看的人分不清哪条是「不值得做」、哪条是「忘了」。
+
+于是加两张表加一条守卫：
+
+- `test/fixtures/vacuity-decisions.mjs`：49 条，逐条写明「为什么构造不出变异体」。理由必须具体（「需要浏览器渲染」「需要真实 push 失败」「与 A-094 是同一点」），不接受「不适合」。
+- `test/fixtures/vacuity-known-undecided.mjs`：1 条（A-255，属 dsh-cursor-ui 会话写进共享 `.state` 的锚点，对应代码不在本包）。
+- `test/vacuity-coverage.test.mjs` 4 条：①未决定集合必须等于 known 集合（新增一条 trap 就红，三种出口任选）②理由 ≥15 字符 ③登记 id 必须还是 live trap 且不与变异体重复 ④known 里的条目一旦定了就必须删掉。
+
+本轮同时加的三条变异体（A-101 `writeShard` 拆字符 / A-097 `priorCancels` 摘要反转 / A-196 去掉键值脱敏）一次把 MKR 从 17/17 推到 **20/20**，没有新空洞 —— 与「每加 2 条暴露 1 个」的统计规律不符，原因很直接：这三条破坏的都是**核心正路径**，对应测试本来就在跑正路径。空洞出在**边界与组合**（第 17 条 `isLiveDebt` 就是）。
+
+顺带修掉一个真缺陷：`test/release-atomicity.test.mjs` 的清理失败会冒充测试失败。原来两个用例共用 `.test-tmp/release-atomicity`，前一个用例 `finally` 里的 `rmSync` 撞 EPERM（等 5 秒也删不掉）后，后一个用例一进 `setup` 就红 —— 失败原因与它要验证的东西毫无关系。改成「每个用例一个独立目录（pid + 时间戳）+ 清理失败只告警」，2/2 通过。判据变了：**清理失败不是测试结论的一部分**。
+
+规模（收口四）：**64 个测试文件 / 561 条用例 / verify 67 步 / MKR 20/20**。§2.33 末尾的 63/557/66 与 17/17 是收口二当时的快照，不再代表当前。
