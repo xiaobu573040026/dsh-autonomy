@@ -247,5 +247,14 @@ export const MUTANTS = [
     guard: "test/durability.test.mjs",
     anchorId: null,
     anchorNote: "第 50 轮：writeAtomic 的字节校验必须真的比对 tmp 的实际大小",
+  },  {
+    id: "mutate-no-size-recheck",
+    why: "读完之后不再看一眼文件大小：并发 append 的行会在整份 rename 时被吃掉（review-impl F1）",
+    file: "lib/core/store.js",
+    from: "      if (fileSizeOrNull(file) !== sizeBefore) continue;",
+    to: "      if (false) continue;",
+    guard: "test/jsonl-race.test.mjs",
+    anchorId: null,
+    anchorNote: "第 50 轮收口六：mutateJsonl 的读改写窗口必须能看见并发追加",
   },
 ];

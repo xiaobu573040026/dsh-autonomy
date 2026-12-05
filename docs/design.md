@@ -895,9 +895,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**65** 个，用例合计 **568** 条
+- 测试文件：**66** 个，用例合计 **571** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**68** 步
+- `npm run verify` 链：**69** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**158** 个（由 `bin/api-report.mjs` 生成）
 
@@ -977,6 +977,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 66. `node --test test/vacuity-anchored.test.mjs`
 67. `node --test test/vacuity-coverage.test.mjs`
 68. `node --test test/lock-safety.test.mjs`
+69. `node --test test/jsonl-race.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1832,3 +1833,35 @@ if (onDisk !== expectedBytes) {
 - 变异体 `size-check-always-pass`（`const onDisk = fs.statSync(tmp).size;` → `const onDisk = expectedBytes;`）被 `test/durability.test.mjs` 的「写一半必须报错」打死；既有变异体 `no-size-check` 的 `from` 随代码更新（`if (landed !== …` → `if (onDisk !== …`）后仍能打死。`MKR` 23/23。
 
 **没解决的部分**：同 size 覆写仍然检测不到（F10 的原意）。要检出得比对内容哈希，而每次写都做一次哈希等于把写放大一倍 —— 取舍是不做，代价写在这里。
+
+### 2.38 第 50 轮收口六：整份覆写必须让路给并发追加
+
+**问题**（review-impl F1，P1）：`mutateJsonl` 是「锁内 `readJsonl` → `mutate` → `writeAtomic` 整份 rename」，而 `appendJsonl` **刻意不加锁**（`lib/core/store.js` 里那段注释实测过：加锁会让 `npm run verify` 从 2.0s 变成 20.5s，而真宿主每次工具调用都 append `gates.jsonl`）。两者并发时，读完之后别人追加的那一行会被整份覆盖一起吃掉 —— 一条 append 只花几十微秒，窗口却是整个读改写。
+
+**为什么不是「给 append 加锁」**：那是把 `verify` 变慢 10 倍去防「丢一行日志」。代价与收益不成比例，而且同步 sleep 等锁会卡住宿主事件循环。
+
+**修法**：写之前再看一眼文件大小。
+
+```js
+for (let attempt = 1; attempt <= 3; attempt += 1) {
+  const sizeBefore = fileSizeOrNull(file);
+  const { rows, skipped, badLines } = readJsonl(file);
+  const next = mutate(rows);
+  if (!Array.isArray(next)) return { changed: false, ... };
+  if (fileSizeOrNull(file) !== sizeBefore) continue;   // ← 变大了 = 手里这份是旧的
+  writeAtomic(file, all.join("\n") + (all.length ? "\n" : ""));
+  return { changed: true, ... };
+}
+throw new Error(`mutateJsonl 连续 3 次在读写之间被追加打断（${file}）…`);
+```
+
+窗口从「读完整份文件到 rename」（毫秒级）缩到「两次 stat 之间」（微秒级）。重试 3 次仍被打断就抛错，而不是继续覆盖 —— 那说明要么有进程在疯狂 append，要么锁没起作用，两种情况都该有人看现场。
+
+**为什么 3 次**：正常并发下第一次就通过（stat 之间几微秒），第二次覆盖「刚好撞上一次 append」，第三次是给「两个写者同时重试」留的余量。再多说明不是偶然。
+
+**验证**：
+- `test/jsonl-race.test.mjs` 3 条：①mutate 回调里模拟别的进程 append，断言「racer」行没被吃掉；②每次都 append，断言抛出「连续 3 次在读写之间被追加打断」且 `n === 3`（重试真的发生）；③文件不存在时正常创建。
+- 变异体 `mutate-no-size-recheck`（`if (fileSizeOrNull(file) !== sizeBefore) continue;` → `if (false) continue;`）被 ① 打死，`MKR` 24/24。
+- 修复前：把 stat 检查去掉，① 立即红（racer 行消失）。
+
+**没解决的部分**：append 若恰好落在「第二次 stat 之后、rename 之前」仍会丢一行 —— 那几微秒窗口无法用无锁方案消除。要彻底解决只能让 append 进同一把锁（代价见上）或改成只追加的 journal（不做，账本需要整份重写语义）。

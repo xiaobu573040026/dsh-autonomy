@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.72] — 2026-12-05
+
+- 第 50 轮收口六：mutateJsonl 的读改写窗口必须让路给并发追加（写前 stat 重检，最多 3 次重做，仍被打断就报错）；新守卫 test/jsonl-race.test.mjs 3 条 + 变异体 mutate-no-size-recheck；MKR 24/24。
+
 ## [0.3.71] — 2026-12-05
 
 - 第 50 轮收口五：锁的互斥性质（LOCK_NONCE + 持有者存活判定 + rename 抢占 + 只删自己的锁）、writeAtomic 校验挪到 rename 之前比对 tmp、并发下锚点 id 唯一（withFileLock）；MKR 23/23；新守卫 test/lock-safety.test.mjs；README 的 MKR 数字回填 23/23。
