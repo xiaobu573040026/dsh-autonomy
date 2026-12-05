@@ -29,8 +29,11 @@ const hasScripts = fs.existsSync(REAL_RELEASE_SCRIPT) && fs.existsSync(REAL_PUSH
 function rmrf(p) {
   // Windows 上 git 子进程退出后句柄不是立即释放的：第 50 轮在副本里连跑两次 verify 时，
   // 第一次收尾的 rmSync 撞上 EPERM（EEXIST 同族），目录里其实已经空了。
-  // 加 maxRetries/retryDelay 把「瞬时占用」和「真的删不掉」区分开：5×200ms 还不行就照原样抛。
-  fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  // 加 maxRetries/retryDelay 把「瞬时占用」和「真的删不掉」区分开。
+  // 5×200ms（1 秒）在第 50 轮收口时又撞了一次 EPERM：spawnSync 的 cwd 指在 TMP 里，
+  // 子进程退出后 cwd 句柄要过一会儿才松手。抬到 20×250ms（5 秒）——这是等待预算，
+  // 「真的删不掉」仍然照原样抛，不会被吞掉。
+  fs.rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 function readJson(p) {
   return JSON.parse(fs.readFileSync(p, "utf8"));

@@ -895,7 +895,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**63** 个，用例合计 **555** 条
+- 测试文件：**63** 个，用例合计 **556** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
 - `npm run verify` 链：**66** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
@@ -1623,3 +1623,85 @@ history 记 `dedupedFact`。同时补上 `associationsFor()` 里漏掉的 `valid
 刻意**不声明** `exit-nonzero`：72 条 exit code ≠ 0 各自成因不同，一条泛锚点解释不了，
 硬认领会把「有锚点」变成「有借口」。剩余 967 条里 502 条是一次性量值的成功输出，
 写锚点等于把观测抄一遍 —— 保持未覆盖才是诚实的。
+
+## 2.33 第 50 轮续二：让「外部判据」和「变异体来历」变成可执行物
+
+上一节把变异体的来历做成了必要的记录字段。这一节把它们**从文档变成命令**，并且在做的过程中又抓到两个真实的守卫空洞。
+
+### 一、复现手册第一次被真执行，先抓到它自己的三处错
+
+`work/refs/REPRODUCE-dsh-autonomy.md` 之前只是写好了十二节，从未有人照着跑过。第 50 轮照做一遍，结果是**手册自己错了三处**：
+
+| 手册原文 | 实测 | 性质 |
+|---|---|---|
+| §7 「`consistency.conflicts = 0`」 | `status --json` 的 `consistency` 是**候选数组**，7 条候选，逐条判过全是「同族主题」不是矛盾 | 凭空写了一个不存在的字段名（A-172 同族） |
+| §1 期望 `555 条用例`、版本 v0.3.66 | `556 条用例`、v0.3.67 | 数字过期 |
+| §3 「约 33s」 | 实测 27.7s / 46.2s 两次 | 把秒数当成了判据 |
+
+处理不是「改数字了事」，而是**改判据形态**：`consistency.conflicts === 0` 换成「consistency 是候选数组，每条给出两个锚点 id 与共享词，人判是否同族」；秒数改成一句「不要拿秒数当判据，看末行 `全部场景通过`」；并在 §12 诚实清单里加一节，写清这三处是我写错而不是环境变了。
+
+结论：**写明「期望输出」的文档，不执行就等于没有接口。** 一个从未被跑过的手册，它的错误率和一份没测过的代码一样高。
+
+### 二、`bin/reproduce-run.mjs`：一条命令跑完手册
+
+把 §1/§3/§4/§5/§6/§7/§8/§9/§11 合成一个脚本，三态输出（`[OK  ]` / `[SKIP]` / `[FAIL]`），任一节失败 exit 1 并提示「手册本身也可能是错的」。
+
+- §2（全量 verify）显式跳过并说明理由：它十分钟，属发布前门禁，不属于「复现结论」。
+- 首版没有给 `status --json` 喂 stdin（它不接受命令行参数），导致九节全部 JSON.parse 失败 —— 改成先取 stdout 再在内存里解析。
+
+价值在于把「外部判据」从一句承诺变成一条能贴进任何会话的命令：冷启动的人不需要读我的叙述，只需要看九个 `[OK  ]`。
+
+### 三、`bin/vacuity-candidates.mjs`：变异体候选从 trap 锚点反查
+
+目标②原话是「变异体从历史缺陷自动生成，不再由我手工挑选」。完全自动生成不现实（要读懂「修复前/后」的语义），可执行的部分是**把缺口列出来**：
+
+```
+node bin/vacuity-candidates.mjs
+→ 变异体 15 条，声明了 anchorId 的 5 个
+→ trap 锚点 57 条，其中已被变异体指向的 4 条
+→ 候选（还有 38 条 trap 没有变异体，且看起来是「改代码能变红」的）
+```
+
+选路逻辑：`loadAnchors(stateRoot)` 筛 `kind === "trap" && !validUntil`，再剔除「环境/工具事实」类（如「本机 DNS 走 fake-IP」这类没有代码可改的），其余按「有没有对应实现」提示。
+
+首次实现时我把 import 写成 `../lib/core/anchorFiles.js` 的 `loadAllAnchors` —— **文件和函数都不存在**（真实是 `lib/core/anchors.js:83` 的 `export function loadAnchors(stateRoot)`）。这是同一类错误的第 N 次：凭记忆写名字。
+
+### 四、抓到的两个真空洞（MKR 从 12/12 掉到 13/15）
+
+从候选清单里挑了三条最容易写变异体的，其中两条**改坏实现后守卫仍然是绿的**：
+
+| 变异体 | 改坏的代码 | 原本配的守卫 | 结果 |
+|---|---|---|---|
+| `empty-fidelity-zero` | `economics.js:227` 的 `: null` → `: 0` | `fidelity-ruler` | 打死 ✅ |
+| `canonical-name-raw` | `judge.js:171` 的 `if (TOOL_ALIASES.has(raw)) return …` → `if (false && …)` | `triage.test.mjs` | **仍绿** ❌ |
+| `skipped-not-counted` | `store.js:408` 的 `skipped += 1;` → `skipped += 0;` | `state-schema.test.mjs` | **仍绿** ❌ |
+
+两条空洞的成因完全一样：**守卫只在注释里提到这件事，真正的断言在别处或者根本没有**。
+
+- `triage.test.mjs:298` 写着「第 14 轮审查抓到的真缺陷：triage 三处都裸取 `row.tool`，没走 `canonicalToolName`」—— 是注释。全仓 `grep -rn canonicalToolName test/` 只有这一行注释命中。
+- `state-schema.test.mjs:70` 写着「坏行是另一条测试的事（`readJsonl` 会报 `skipped`），这里不重复断言」—— 那条「另一条测试」是 `state-files.test.mjs:61` 的 `gates.skipped === 2`。
+
+修法：前者**补真断言**（`test/judge-matrix.test.mjs` 新增一条，钉 `ops_bash → bash`、`ops_inspect_local_file → read`、`ops_read_image → read`、`ops_grep → grep`、`ops_glob → glob`、`ops_pwsh → pwsh` 与三条反例「不认识的名字原样返回」）；后者**把变异体改配到真守卫上**。
+
+修完实测 `MKR = 15/15（空洞 0 条）`。
+
+这件事本身就是 P1 级的：**「注释里写着有问题，测试里没有对应断言」是比「没有注释」更危险的形态** —— 它让人以为已经有守卫了。
+
+### 五、守卫判据两处过严（也是我自己造的）
+
+`test/vacuity-anchored.test.mjs` 首版写了两条过严的断言，加变异体后立刻红：
+
+- `assert.equal(MUTANTS.length, 12, "变异体数量变了就同步改这条判据")` —— 把数量钉死成契约。改成 `assert.ok(MUTANTS.length >= 12, …)` 并在注释里写明「数量不是契约，下限是」。
+- `assert.equal(anchor.kind, "trap", …)` —— 要求来历必须是环境陷阱。但 `A-152`（空库不是健康）、`A-094`（工具名归一化）、`A-144`（skipped 被丢掉）都是 `fact`/`decision`。硬要 trap 的后果是「宁可挂一条不相干的 trap」，那比写 null 更糟。放宽为 `trap/fact/decision`，理由是这三类都承载「第几轮修了什么」。
+
+### 六、EPERM：5×200ms 不够长
+
+`test/release-atomicity.test.mjs` 的 `rmrf` 在第 50 轮已经加过 `maxRetries: 5, retryDelay: 200`（1 秒预算），本轮又撞了一次 `EPERM: rm`，路径是 `.test-tmp/release-atomicity` 目录本身。
+
+真因：`spawnSync` 的 `cwd` 指在 TMP 里（`{ cwd: releaseRepo }`），子进程退出后 Windows 的 cwd 句柄不立即松开。1 秒的等待预算不够，抬到 `maxRetries: 20, retryDelay: 250`（5 秒）。这不是「加大重试掩盖问题」——「真的删不掉」仍然照原样抛。
+
+### 七、这一轮的规模终态
+
+`node bin/count-tests.mjs --check` → **63 个测试文件 / 556 条用例 / verify 66 步 / 11 个工具 / 157 个导出**；
+`npm.cmd run verify` 全绿（1812 行日志，0 个 `✖`）；
+`MKR = 15/15`；`vacuity-anchored.test.mjs` 4/4；`judge-matrix.test.mjs` 19/19。

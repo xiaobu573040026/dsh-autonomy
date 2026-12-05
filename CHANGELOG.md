@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.67] — 2026-12-05
+
+- 第 50 轮续二：复现手册变命令（bin/reproduce-run.mjs）、变异体候选反查（bin/vacuity-candidates.mjs）、两个真空洞补齐（MKR 12/12 → 15/15）、EPERM 预算抬到 5 秒。
+
 ## [0.3.66] — 2026-12-05
 
 - 第 50 轮收口：变异体必须交代来历（每条带 anchorId/anchorNote + 4 条守卫），数据模块移入 test/fixtures 修掉「文档 63 / 实际 62」的计数口径；Windows 句柄延迟释放用 retry 区分瞬时占用；发布脚本跑 verify 前自清 vacuity 残留。66 步 / 63 文件 / 555 用例 / 157 导出

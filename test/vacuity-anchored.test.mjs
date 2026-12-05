@@ -29,7 +29,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"))
 const verifyChain = String(pkg?.scripts?.verify ?? "");
 
 test("每条变异体都显式登记了来历（有锚点给 id，没有锚点写清是哪一轮修的什么）", () => {
-  assert.equal(MUTANTS.length, 12, "变异体数量变了就同步改这条判据");
+  assert.ok(MUTANTS.length >= 12, "变异体少于 12 条就说明这个套件被削弱过（数量本身不是契约，下限是）");
   for (const mutant of MUTANTS) {
     assert.ok(
       Object.prototype.hasOwnProperty.call(mutant, "anchorId"),
@@ -59,7 +59,13 @@ test("声明了 anchorId 的变异体，那条锚点必须真的存在、是 tra
   for (const mutant of withAnchor) {
     const anchor = byId.get(mutant.anchorId);
     assert.ok(anchor, `${mutant.id} 指向的 ${mutant.anchorId} 在库里不存在`);
-    assert.equal(anchor.kind, "trap", `${mutant.id} 指向的 ${mutant.anchorId} 不是 trap（kind=${anchor.kind}）`);
+    // 出处不必是「环境陷阱」：一条记着「第 N 轮修过什么缺陷」的 fact/decision 同样能交代来历。
+    // 这里只要求它是真实存在、尚未被 supersede 的锚点 —— 硬要 trap 会把大部分修复记录挡在门外，
+    // 结果是「宁可挂一条不相干的 trap」，那比写 null 更糟。
+    assert.ok(
+      ["trap", "fact", "decision"].includes(anchor.kind),
+      `${mutant.id} 指向的 ${mutant.anchorId} 是 ${anchor.kind}，不是能交代来历的类型（trap/fact/decision）`,
+    );
     assert.equal(anchor.validUntil ?? null, null, `${mutant.id} 指向的 ${mutant.anchorId} 已被 supersede，来历失效了`);
   }
 });

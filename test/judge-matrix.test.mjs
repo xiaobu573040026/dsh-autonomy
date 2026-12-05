@@ -21,6 +21,7 @@ import {
   suspiciousWords,
   looksTruncated,
   isTextLike,
+  canonicalToolName,
   isSelfReporting,
   isProbeMiss,
   classifyResult,
@@ -307,4 +308,21 @@ test("compressible 与 shouldReportProgress 的边界", () => {
   assert.equal(shouldReportProgress(5, 5), true);
   assert.equal(shouldReportProgress(4, 5), false);
   assert.equal(shouldReportProgress(0, 5), false);
+});
+
+test("工具名归一化：带平台前缀的别名必须落到同一个规范名上", () => {
+  // A-094：判据按字面量直比时，ops_bash 与 bash 算两个工具 —— 成功样本各记一份，
+  // 「这个工具总是坏」的判定整体失效。归一化是这条判据能成立的前提，所以钉在这里，
+  // 而不是只在 triage 的注释里提一嘴（第 50 轮变异体 canonical-name-raw 就是这么漏的）。
+  assert.equal(canonicalToolName("ops_bash"), "bash");
+  assert.equal(canonicalToolName("bash"), "bash");
+  assert.equal(canonicalToolName("ops_inspect_local_file"), "read");
+  assert.equal(canonicalToolName("ops_read_image"), "read");
+  assert.equal(canonicalToolName("ops_grep"), "grep");
+  assert.equal(canonicalToolName("ops_glob"), "glob");
+  assert.equal(canonicalToolName("ops_pwsh"), "pwsh");
+  // 反例：不认识的名字原样返回 —— 不许模糊匹配到某个「看起来像」的工具上
+  assert.equal(canonicalToolName("some_new_tool"), "some_new_tool");
+  assert.equal(canonicalToolName(""), "");
+  assert.equal(canonicalToolName(null), "");
 });
