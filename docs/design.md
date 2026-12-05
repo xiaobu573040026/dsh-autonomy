@@ -895,7 +895,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**63** 个，用例合计 **556** 条
+- 测试文件：**63** 个，用例合计 **557** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
 - `npm run verify` 链：**66** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
@@ -1700,8 +1700,21 @@ node bin/vacuity-candidates.mjs
 
 真因：`spawnSync` 的 `cwd` 指在 TMP 里（`{ cwd: releaseRepo }`），子进程退出后 Windows 的 cwd 句柄不立即松开。1 秒的等待预算不够，抬到 `maxRetries: 20, retryDelay: 250`（5 秒）。这不是「加大重试掩盖问题」——「真的删不掉」仍然照原样抛。
 
-### 七、这一轮的规模终态
 
-`node bin/count-tests.mjs --check` → **63 个测试文件 / 556 条用例 / verify 66 步 / 11 个工具 / 157 个导出**；
+### 七、第三个空洞与 MKR 17/17
+
+继续从候选清单里挑了两条（`A-103` 的 `loadPending` 忽略 `includeClosed`、以及本轮自己修的 `isLiveDebt` 把 `reversible` 写死成 true），结果是 16/17：
+
+- `lockdown-ignores-include-closed` 打死 ✅（`triage.test.mjs:227` 那条「自检第 9 项必须用 includeClosed 读」的回归用例真的在起作用）
+- `live-debt-reversible-hardcoded` **仍绿** ❌ —— 第三个真空洞。`fidelity-ruler` 有「分母不含作废行」的用例，但那条用例里根本没有 `reason: "not-rebuildable"` 的行，所以「把 reversible 写死成 true」这件事它测不出来。
+
+修法：`test/fidelity-ruler.test.mjs` 新增一条用例，造一条 `reason: "not-rebuildable"` 的账本行，断言 `staleCount === 0` 且 `unpinnableTotal === 1`。断言写的是**行为**（这一行有没有留在分母里），不是「代码里有没有那个字面量」—— 后者正是这三次空洞的共同形态。
+
+修完 `MKR = 17/17（空洞 0 条）`，`fidelity-ruler` 14/14，全量 verify 全绿（`EXIT=0`、0 个 `✖`、`文档数字一致：63 个测试文件 / 557 条用例 / verify 66 步 / 11 个工具 / 157 个导出`）。
+
+三次空洞的统计结论：**每加 2 条变异体就会暴露 1 个守卫空洞**（15 → 17 加了 2 条，暴露 1 个；12 → 15 加了 3 条，暴露 2 个）。这说明当前守卫集的「表面覆盖率」远高于「变异检测覆盖率」，而后者才是能证明判据有效的东西。
+### 八、这一轮的规模终态
+
+`node bin/count-tests.mjs --check` → **63 个测试文件 / 557 条用例 / verify 66 步 / 11 个工具 / 157 个导出**；
 `npm.cmd run verify` 全绿（1812 行日志，0 个 `✖`）；
-`MKR = 15/15`；`vacuity-anchored.test.mjs` 4/4；`judge-matrix.test.mjs` 19/19。
+`MKR = 17/17`；`vacuity-anchored.test.mjs` 4/4；`judge-matrix.test.mjs` 19/19；`fidelity-ruler.test.mjs` 14/14。

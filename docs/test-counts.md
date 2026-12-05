@@ -3,7 +3,7 @@
 这份表是 `node bin/count-tests.mjs --fix` 生成的。
 手改会在下一次生成时被覆盖；数字过期请改脚本的统计口径，或改测试本身。
 
-- 测试文件：**63** 个，用例合计 **556** 条
+- 测试文件：**63** 个，用例合计 **557** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
 - `npm run verify` 链：**66** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
@@ -33,7 +33,7 @@
 | `test/error-freshness.test.mjs` | 6 | 静态 |
 | `test/error-text.test.mjs` | 4 | 静态 |
 | `test/evidence-strength.test.mjs` | 8 | 静态 |
-| `test/fidelity-ruler.test.mjs` | 13 | 静态 |
+| `test/fidelity-ruler.test.mjs` | 14 | 静态 |
 | `test/freshness.test.mjs` | 9 | 静态 |
 | `test/fuzz-state.test.mjs` | 28 | 实跑 |
 | `test/gate-observational.test.mjs` | 9 | 静态 |
@@ -77,7 +77,7 @@
 | `test/vacuity-anchored.test.mjs` | 4 | 静态 |
 | `test/verify-coverage.test.mjs` | 6 | 静态 |
 | `test/write-concurrency.test.mjs` | 8 | 静态 |
-| **合计（不含场景脚本）** | **556** | |
+| **合计（不含场景脚本）** | **557** | |
 
 | 场景脚本 | 实跑断言数 |
 | --- | --- |

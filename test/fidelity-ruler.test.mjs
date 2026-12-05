@@ -194,6 +194,34 @@ test("分母不含作废行，类别覆盖能把失败条目算成硬覆盖", ()
   }
 });
 
+test("登记理由为 not-rebuildable 的行，重判时不许被当成 stale 剔出分母", () => {
+  // 第 50 轮踩到：isLiveDebt 重判时把 reversible 写死成 true，于是「一次性观测」这类
+  // 本来最该算欠账的行，反而在重判时被判作废 —— 分母少算一整类，比例虚高。
+  // 不可重跑是**登记时的事实**，不能从文本重新推出来。
+  const root = freshState();
+  try {
+    ledger(root, [
+      {
+        ts: "2026-12-04T02:00:00.000Z",
+        callId: "c-oneshot",
+        tool: "ig5_debug",
+        outcome: "ok",
+        reason: "not-rebuildable",
+        pins: ["寄存器"],
+        head: "寄存器现场已丢失，只此一次的观测",
+        coveredBy: null,
+      },
+    ]);
+
+    const kpi = economics.computeKpi(root, { persist: false });
+    assert.equal(kpi.staleCount, 0, "not-rebuildable 不能因为「文本看着像普通输出」就被判作废");
+    assert.equal(kpi.unpinnableTotal, 1, "一次性观测必须留在分母里 —— 它正是「删了就重建不了」的原型");
+    assert.equal(kpi.fidelity, 0, "未覆盖时是 0（分母非空）");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("空库的 fidelity 是 null 而不是 0 或 1", () => {
   const root = freshState();
   try {

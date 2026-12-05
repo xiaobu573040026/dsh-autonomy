@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.68] — 2026-12-05
+
+- 第 50 轮收口三：变异体 17/17（新增 includeClosed 与 isLiveDebt 两条，第三个守卫空洞已补），557 用例，全量 verify 全绿。
+
 ## [0.3.67] — 2026-12-05
 
 - 第 50 轮续二：复现手册变命令（bin/reproduce-run.mjs）、变异体候选反查（bin/vacuity-candidates.mjs）、两个真空洞补齐（MKR 12/12 → 15/15）、EPERM 预算抬到 5 秒。

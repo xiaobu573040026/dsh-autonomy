@@ -1,6 +1,6 @@
 {
   "name": "dsh-autonomy",
-  "version": "0.3.67",
+  "version": "0.3.68",
   "type": "module",
   "description": "DeepSeekRuntime 自我治理插件：失败捕获器、验证分级闸门、锚点记忆网络、局部知识库、主动联想、工具自发现、永不停止驱动、上下文经济学。侧边栏控制台显示名「小智」。",
   "main": "lib/index.js",
