@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.70] — 2026-12-05
+
+- 第 50 轮收口五：锁安全（LOCK_NONCE + 持有者活性检查 + 只删自己的锁）、writeAtomic 字节校验改校验自己的 tmp（并发不再误报）、lock-safety 5 条守卫、MKR 23/23、verify 68 步 / 65 文件 / 568 用例
+
 ## [0.3.69] — 2026-12-05
 
 - 第 50 轮收口四：58 条 trap 锚点全部有归属（8 个变异体 + 49 条「为什么构造不出」的判断 + 1 条外部会话）；变异体 20/20 且空洞率 0%；清理失败与测试判定解耦（release-atomicity 每用例独立临时目录）；writeAtomic 的 rename 退避 15ms → 630ms（Windows Defender 持句柄）；64 文件 / 561 用例 / 67 步

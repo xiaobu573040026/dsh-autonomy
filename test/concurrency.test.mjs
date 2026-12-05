@@ -150,3 +150,19 @@ test("12 个进程同时给同一个目标加 note：一条都不能丢（第 17
   assert.equal(kept.size, 12, `12 条 note 只留下 ${kept.size} 条 —— updateObjective 是不是又退回「读全量→改→写全量」了？`);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("八个进程并发首写锚点：id 必须唯一（第 50 轮外部审查 F3）", async () => {
+  const dir = fresh("anchor-ids");
+  const workers = await Promise.all(
+    Array.from({ length: 8 }, (_, i) => runWorker("write-anchor-worker.mjs", [dir, String(i)])),
+  );
+  const broken = workers.filter((row) => row.code !== 0);
+  assert.equal(broken.length, 0, "worker 自己失败了就不算并发测试：" + broken.map((row) => row.stderr).join(" | "));
+
+  const { rows } = readRows(path.join(dir, "anchors", "general.jsonl"));
+  assert.equal(rows.length, 8, "八个进程各写一条，必须八条都在");
+  const ids = rows.map((row) => row.id);
+  assert.equal(new Set(ids).size, ids.length, "id 重复了：" + ids.join(","));
+  assert.equal(ids.filter((id) => /^A-\d{3}$/.test(id)).length, 8, "id 形状不对：" + ids.join(","));
+  fs.rmSync(dir, { recursive: true, force: true });
+});

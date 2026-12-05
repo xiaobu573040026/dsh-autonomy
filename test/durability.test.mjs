@@ -125,3 +125,28 @@ test("落盘字节数与入参不符时必须报错（写一半不能当成功�
     fs.writeSync = real;
   }
 });
+
+test("并发写同一个文件：两个写者都不许被误报成「写坏了」（第 50 轮 writeAtomic 校验位置）", async () => {
+  const { spawn } = await import("node:child_process");
+  const dir = path.join(import.meta.dirname, "..", ".test-tmp", `atomic-race-${process.pid}-${Date.now().toString(36)}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, "shared.json");
+  const worker = path.join(import.meta.dirname, "fixtures", "write-atomic-worker.mjs");
+  const runAsync = (size) =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, [worker, target, String(size), "25"], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.on("data", (chunk) => {
+        stderr += String(chunk);
+      });
+      child.on("close", (status) => resolve({ status, stderr }));
+    });
+  const [small, big] = await Promise.all([runAsync(120), runAsync(900)]);
+  assert.equal(small.status, 0, `小写者被误报：${small.stderr}`);
+  assert.equal(big.status, 0, `大写者被误报：${big.stderr}`);
+  assert.ok(!/原子写校验失败/.test(small.stderr + big.stderr), "并发写不许报字节校验失败");
+  fs.rmSync(dir, { recursive: true, force: true });
+});

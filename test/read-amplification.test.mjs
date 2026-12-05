@@ -201,6 +201,8 @@ test("源码不许退化：写路径必须 invalidate、整文件读只许落在
     "readShard",           // Markdown 知识库分片
     "readPackFile",        // 离线导入包
     "importAnchorsFile",   // 离线导入 Markdown
+    "lockHolderAlive",     // 读锁文件里的持有者标识（几十字节，不是账本）
+    "withLockPath",        // 释放前读回自己的 nonce，防止删掉别人的锁（同样只有几十字节）
   ]);
   const fnAt = (src, index) => {
     let name = "(顶层)";

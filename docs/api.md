@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-04T22:39:36.694Z｜文件 22 个｜导出 157 个
+生成时间：2026-12-05T12:33:32.163Z｜文件 22 个｜导出 158 个
 
 ## 速查表（按文件）
 
@@ -154,6 +154,7 @@
 | `lib/core/store.js` | `sweepStaleTemps` | `file` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `trimArchive` | `file, { keep = ARCHIVE_KEEP } = {}` | 调用 withLockRetry(path.join(path.dirname(fil(…) |  |
 | `lib/core/store.js` | `trimArchiveUnlocked` | `file, keep = ARCHIVE_KEEP` | { trimmed, kept } \| { trimmed, cut, kept, keep } | 是 |
+| `lib/core/store.js` | `withFileLock` | `file, fn` | 调用 withLockRetry(path.join(path.dirname(fil(…) |  |
 | `lib/core/store.js` | `withLock` | `stateRoot, fn` | 调用 withLockPath(path.join(stateRoot, ".lock(…) |  |
 | `lib/core/store.js` | `withLockPath` | `lock, fn` | { ran, false, reason } \| { ran, true, value } | 是 |
 | `lib/core/store.js` | `withLockRetry` | `lock, fn, { tries = 10, waitMs = 50 } = {}` | 数组（变量名 result） |  |

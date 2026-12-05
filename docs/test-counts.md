@@ -3,11 +3,11 @@
 这份表是 `node bin/count-tests.mjs --fix` 生成的。
 手改会在下一次生成时被覆盖；数字过期请改脚本的统计口径，或改测试本身。
 
-- 测试文件：**64** 个，用例合计 **561** 条
+- 测试文件：**65** 个，用例合计 **568** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**67** 步
+- `npm run verify` 链：**68** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**157** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**158** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -22,13 +22,13 @@
 | `test/cli-json.test.mjs` | 8 | 静态 |
 | `test/cli.test.mjs` | 18 | 静态 |
 | `test/client.test.mjs` | 27 | 静态 |
-| `test/concurrency.test.mjs` | 4 | 静态 |
+| `test/concurrency.test.mjs` | 5 | 静态 |
 | `test/config.test.mjs` | 6 | 静态 |
 | `test/contract.test.mjs` | 7 | 静态 |
 | `test/contradictions.test.mjs` | 7 | 静态 |
 | `test/coverage.test.mjs` | 6 | 静态 |
 | `test/doc-numbers.test.mjs` | 5 | 静态 |
-| `test/durability.test.mjs` | 8 | 静态 |
+| `test/durability.test.mjs` | 9 | 静态 |
 | `test/empty-state.test.mjs` | 4 | 静态 |
 | `test/error-freshness.test.mjs` | 6 | 静态 |
 | `test/error-text.test.mjs` | 4 | 静态 |
@@ -43,6 +43,7 @@
 | `test/kpi-reconcile.test.mjs` | 5 | 静态 |
 | `test/ledger-compat.test.mjs` | 5 | 静态 |
 | `test/legacy-migration.test.mjs` | 5 | 静态 |
+| `test/lock-safety.test.mjs` | 5 | 静态 |
 | `test/mdimport.test.mjs` | 10 | 静态 |
 | `test/merge-history.test.mjs` | 5 | 静态 |
 | `test/merge-semantics.test.mjs` | 3 | 静态 |
@@ -78,7 +79,7 @@
 | `test/vacuity-coverage.test.mjs` | 4 | 静态 |
 | `test/verify-coverage.test.mjs` | 6 | 静态 |
 | `test/write-concurrency.test.mjs` | 8 | 静态 |
-| **合计（不含场景脚本）** | **561** | |
+| **合计（不含场景脚本）** | **568** | |
 
 | 场景脚本 | 实跑断言数 |
 | --- | --- |

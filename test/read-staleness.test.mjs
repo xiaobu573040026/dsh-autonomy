@@ -281,7 +281,9 @@ test("源码不许退化：版本戳、写出口覆盖、LRU 三处都钉死", (
     const src = read(rel);
     for (const m of src.matchAll(/fs\.(?:writeFileSync|appendFileSync|renameSync)\(/g)) {
       const fn = fnAt(src, m.index);
-      if (fn === "sweepStaleTemps" || fn === "withLock" || fn === "(顶层)") continue;
+      // withLockPath 的 renameSync 是「抢占僵死锁」：它搬的是锁文件，不是账本，
+      // 不需要也不应该让账本读缓存失效（锁和账本没有任何共同的读缓存）。
+      if (fn === "sweepStaleTemps" || fn === "withLock" || fn === "withLockPath" || fn === "(顶层)") continue;
       found.add(fn);
     }
   }

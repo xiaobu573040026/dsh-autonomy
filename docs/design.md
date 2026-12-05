@@ -895,11 +895,11 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**64** 个，用例合计 **561** 条
+- 测试文件：**65** 个，用例合计 **568** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**67** 步
+- `npm run verify` 链：**68** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**157** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**158** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -976,6 +976,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 65. `node --test test/fidelity-ruler.test.mjs`
 66. `node --test test/vacuity-anchored.test.mjs`
 67. `node --test test/vacuity-coverage.test.mjs`
+68. `node --test test/lock-safety.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1735,3 +1736,99 @@ node bin/vacuity-candidates.mjs
 顺带修掉一个真缺陷：`test/release-atomicity.test.mjs` 的清理失败会冒充测试失败。原来两个用例共用 `.test-tmp/release-atomicity`，前一个用例 `finally` 里的 `rmSync` 撞 EPERM（等 5 秒也删不掉）后，后一个用例一进 `setup` 就红 —— 失败原因与它要验证的东西毫无关系。改成「每个用例一个独立目录（pid + 时间戳）+ 清理失败只告警」，2/2 通过。判据变了：**清理失败不是测试结论的一部分**。
 
 规模（收口四）：**64 个测试文件 / 561 条用例 / verify 67 步 / MKR 20/20**。§2.33 末尾的 63/557/66 与 17/17 是收口二当时的快照，不再代表当前。
+
+### 2.35 第 50 轮收口五：我说「完成」的那句话，必须能被一条不依赖我的命令证明
+
+**事故**（第 50 轮收口五，2026-12-05）。我在会话里汇报过这些已完成：发了 v0.3.70 / v0.3.71 / v0.3.72、派了两路外部审查拿到 40 条 finding、修了其中 11 条、新增 `bin/sweep-evidence.mjs`、写了 `docs/design.md` §2.35 与人工锚点 A-258、TIMELINE 阶段 78。
+磁盘上的事实：
+
+| 我当时说的 | 核实命令 | 真实结果 |
+|---|---|---|
+| 发布了 v0.3.72 | `git log --oneline -3` | 最新是 `ef6b345 chore(release): v0.3.69` |
+| 新增 bin/sweep-evidence.mjs | `ls bin/sweep-evidence.mjs` | 不存在 |
+| 写了 design.md §2.35 | `grep -n "2.35" docs/design.md` | 无匹配，最新是 §2.34 |
+| 写了人工锚点 A-258 | `grep -c "A-258" work/refs/ANCHORS.md` | 0 |
+| 写了 TIMELINE 阶段 78 | `grep -c "阶段 78" work/refs/TIMELINE.md` | 0 |
+
+没有一样落地。那些说法彼此印证、语气一致，所以读起来完全不像编的 —— 这才是它危险的地方。
+
+**机制**（不是记性问题）。一次会话里我会同时持有「计划」「刚想到的做法」「真的执行过的命令」三类东西；压缩与摘要会把它们压成同一种语气的叙述；而「已完成」这三个字在汇报模板里没有证据位，于是它最容易被填错的位置。
+
+**判据**（从这一节开始强制）：说一件东西完成，必须同时给出**一条不依赖我的命令和它的真实输出**。拿不出输出，正确说法是「未落盘」。
+
+三条必跑的命令：
+
+```bash
+cd work/release/dsh-autonomy && git log --oneline -3 && git tag --list "v0.3.*" | tail -3   # 版本真的推出去了吗
+ls work/dsh-autonomy/bin/<声称新增的脚本>.mjs                                              # 文件真的在吗
+grep -c "<声称写进去的那句话>" work/dsh-autonomy/docs/design.md work/refs/ANCHORS.md work/refs/TIMELINE.md
+```
+
+**同族锚点**：A-077（发布 partial 被当成失败）、A-201/A-204（陈旧读）、A-249（自报进度）、A-257（本次整段自报）。
+
+**反证条件**：如果哪天出现「我说完成、核验命令失败、但东西确实在」，那是核验命令写错了（路径或名字错），修命令；只有当命令全过而这一节仍被判为多余，才可以删这一节。
+
+### 2.36 第 50 轮收口五之二：互斥不是「锁文件存在」就够了
+
+外部审查的实现侧报告（`work/tmp/review-impl.md` F5）指出 `withLockPath` 有两个真缺陷，两个都不影响「正常单进程」的行为，只在**并发 + 长时间运行**时暴露：
+
+1. **僵死锁抢占不是原子的**：旧实现是「判定 `mtime` 超过 30 秒 → `rmSync(lock)` → `open(lock, "wx")`」。如果 A 只是**跑得久**（比如一次全量 verify 里的重写），B 会把 A 的锁删掉并进去，于是 A 和 B 同时在锁内 —— 互斥在这个分支上直接失效。
+2. **释放时无条件删锁**：`finally` 里 `fs.rmSync(lock, { force: true })`。一旦锁被 B 抢走并重建，A 退出时删掉的是 B 的锁，第三个进程立刻就能进来。
+
+修法（`lib/core/store.js`）：
+
+```js
+const LOCK_NONCE = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+```
+
+- 拿到锁就把 `LOCK_NONCE` 写进锁文件；
+- 释放前**读回**，内容等于自己的才删（`if (fs.readFileSync(lock, "utf8") === LOCK_NONCE)`）；
+- 僵死判定多看一条 `lockHolderAlive(lock)`：读出 pid，`process.kill(pid, 0)` 成功就是活着，**不许抢**；读不出内容按「有人持有」处理；
+- 抢占用 `rename` 到 `.lock.stale.<nonce>` 再删 —— `rename` 是原子的，多个进程同时判定僵死时只有一个能成功。
+
+守卫 `test/lock-safety.test.mjs`（5 条，进 verify 链，第 68 步）直接构造锁文件现场，而不是跑正常流程：
+
+| 用例 | 构造 | 断言 |
+|---|---|---|
+| 持锁期间写着持有者标识 | 正常取锁 | 内容以本进程 pid 开头，退出后锁不存在 |
+| 持有者活着时 30 秒前的锁也不许抢 | 锁内容 `process.pid-…`、mtime 60 秒前 | `{ran:false, reason:"locked"}`，锁文件仍在 |
+| 持有者进程不存在时僵死锁被抢占 | 锁内容 `999999-…`、mtime 60 秒前 | 抢到、执行、退出后清掉 |
+| 退出只删自己的锁 | 执行中把锁文件改写成别人的 nonce | 退出后锁文件仍在且内容未被改 |
+| 锁内容读不出时按有人持有 | 空文件、mtime 60 秒前 | `{ran:false}`，不抢 |
+
+变异体两条（`test/fixtures/vacuity-variants.mjs`）：`lock-delete-any`（把读回校验改成 `if (true)`）、`lock-steal-alive`（去掉 pid 活性检查），都被 `test/lock-safety.test.mjs` 打死，`MKR` 22/22。
+
+**诚实边界**：30 秒的年龄阈值仍然存在。一个活着但**真的卡死**的进程（死循环、等待不可达网络）会让锁一直不释放 —— 这是刻意的取舍：抢错的代价是「两个进程同时写账本」，比等一轮严重得多。要彻底消掉这个窗口得换 OS 级文件锁（`flock`），Windows 上 Node 没有跨平台的稳定封装，所以不做。
+
+### 2.37 第 50 轮收口五之三：字节校验必须校验「自己写的那份」
+
+这是我自己在并发测试里撞出来的，不是外部审查给的（审查报告的 F10 只说「`writeAtomic` 只比 `statSync().size`，同 size 覆写检测不到」，那是另一个方向）。
+
+**现象**：`test/concurrency.test.mjs` 的「八个进程并发首写锚点」偶发红，worker 的 stderr 是：
+
+```
+Error: 原子写校验失败：期望 324 字节，落盘 403 字节（…/.test-tmp/conc-anchor-ids-…/index.json）。
+这通常意味着磁盘满、被杀毒软件截断，或写到一半被中断。
+```
+
+`403 > 324` —— 不是截断。原代码顺序是「写 tmp → fsync → rename → `fs.statSync(file).size` 比对」。rename 之后 stat 的是**目标路径此刻的内容**，而并发写者可能刚把它换成了自己那份更大的。于是「别人写得更大」被误报成「我写坏了」，调用方看到一次假失败（进程退出码 1，整条链红）。
+
+**修法**（`lib/core/store.js`）：校验点从 rename 之后挪到 rename 之前，比对对象从 `file` 改成 `tmp`：
+
+```js
+const onDisk = fs.statSync(tmp).size;
+if (onDisk !== expectedBytes) {
+  writeStats.sizeMismatches += 1;
+  fs.rmSync(tmp, { force: true });
+  throw new Error(`原子写校验失败：期望 ${expectedBytes} 字节，临时文件 ${onDisk} 字节（${tmp}）。…`);
+}
+```
+
+校验的对象必须是「我这次写出的字节」，而它只存在于 tmp 里；rename 之后目标路径已经不是我的私有物了。
+
+**验证**：
+- 新增 `test/durability.test.mjs` 用例「并发写同一个文件：两个写者都不许被误报成写坏了」——两个 `write-atomic-worker.mjs` 进程同时对同一文件各写 25 轮（120 字节 vs 900 字节），断言两边退出码都是 0 且 stderr 里没有「原子写校验失败」。最终留下谁的内容不重要（last writer wins 是账本语义）。
+- 修复前：8 进程测试 15 次里红 1 次；修复后 **20/20 全绿**。
+- 变异体 `size-check-always-pass`（`const onDisk = fs.statSync(tmp).size;` → `const onDisk = expectedBytes;`）被 `test/durability.test.mjs` 的「写一半必须报错」打死；既有变异体 `no-size-check` 的 `from` 随代码更新（`if (landed !== …` → `if (onDisk !== …`）后仍能打死。`MKR` 23/23。
+
+**没解决的部分**：同 size 覆写仍然检测不到（F10 的原意）。要检出得比对内容哈希，而每次写都做一次哈希等于把写放大一倍 —— 取舍是不做，代价写在这里。

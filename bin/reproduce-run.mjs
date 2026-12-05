@@ -32,7 +32,7 @@ const ct = run(["bin/count-tests.mjs", "--check"]);
 add("1 规模", ct.ok, (ct.out.match(/文档数字一致：[^\n]*/) || ["(未匹配到「文档数字一致」)"])[0]);
 
 // §2 全量 verify 由调用方自己决定是否跑（约 10 分钟），这里只提示
-add("2 全量 verify", null, "未自动执行（约 10 分钟）：npm run verify；期望退出码 0、66 步、无 ✖");
+add("2 全量 verify", null, "未自动执行（约 10 分钟）：npm run verify；期望退出码 0、67 步、无 ✖");
 
 // §3 八个场景
 const sc = run(["test/scenarios/run-all.mjs"]);

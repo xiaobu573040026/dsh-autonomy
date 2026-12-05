@@ -338,7 +338,7 @@ node -p "require('./lib/core/state.js') && 'disk-ok'"
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 67 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 68 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
@@ -364,14 +364,14 @@ node --test test/read-staleness.test.mjs # 陈旧读守卫，8 个用例（同�
 node --test test/write-concurrency.test.mjs # 写侧并发守卫，8 个用例（并发 append / ENOENT 不许空 / rename 不删目标 / 双进程认领 / 双进程回填 / 退出钩子 / 迁移进锁 / 源码不许退化）
 node test/smoke-installed.mjs       # 用真 profile 的模块解析冒烟，25 条断言 + 1 条 INFO
 node --test test/fuzz-state.test.mjs     # 状态文件损坏 fuzz，28 条
-node --test test/concurrency.test.mjs    # 并发读改写，4 条（真的开子进程）
+node --test test/concurrency.test.mjs    # 并发读改写，5 条（真的开子进程）
 node --test test/judge-matrix.test.mjs   # judge 判定真值表，17 组
 node --test test/tools-robust.test.mjs   # 11 个工具 × 9 类垃圾参数，8 条
 node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序对照），8 条
 node test/panel-behavior.test.mjs        # 面板前端真执行，43 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，4 条（浅色覆盖 / 深色默认 / 状态色走变量）
 node --test test/contract.test.mjs        # 对外承诺守卫，7 条（README/design 不许写死自检项数 / 描述与实现同口径 / 建议文本不许混历史 / manifest 的 inject 覆盖实际用到的服务）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（157 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（158 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
