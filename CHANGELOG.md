@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.71] — 2026-12-05
+
+- 第 50 轮收口五：锁的互斥性质（LOCK_NONCE + 持有者存活判定 + rename 抢占 + 只删自己的锁）、writeAtomic 校验挪到 rename 之前比对 tmp、并发下锚点 id 唯一（withFileLock）；MKR 23/23；新守卫 test/lock-safety.test.mjs；README 的 MKR 数字回填 23/23。
+
 ## [0.3.70] — 2026-12-05
 
 - 第 50 轮收口五：锁安全（LOCK_NONCE + 持有者活性检查 + 只删自己的锁）、writeAtomic 字节校验改校验自己的 tmp（并发不再误报）、lock-safety 5 条守卫、MKR 23/23、verify 68 步 / 65 文件 / 568 用例
