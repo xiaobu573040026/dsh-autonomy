@@ -121,11 +121,15 @@ export function toolCount() {
   return (src.match(/name: "autonomy_[a-z_]+"/g) ?? []).length;
 }
 
-/** test 目录下的测试文件（不含 scenarios/）。 */
+/** test 目录下的测试文件（不含 scenarios/ 与 fixtures/）。 */
 function testFiles() {
   const dir = path.join(ROOT, "test");
   return fs
     .readdirSync(dir)
+    // 认 test/ 根下的所有 *.mjs：既有 node:test 型（*.test.mjs），也有真跑型 harness
+    // （smoke-installed.mjs，25 条 [PASS]）。数据模块不在这里 —— 第 50 轮起放在
+    // test/fixtures/（它只是变异体表，不是测试；留在根目录会被算成「一个测试文件」，
+    // 远端复核正是这么发现「文档 63 / 实际 62」的）。
     .filter((f) => f.endsWith(".mjs"))
     .sort();
 }

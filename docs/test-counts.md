@@ -8,7 +8,6 @@
 - `npm run verify` 链：**66** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**157** 个（由 `bin/api-report.mjs` 生成）
-- 本机跑不起来、没纳入统计：**1** 个（`vacuity-variants.mjs` —— 那是环境问题，不是不存在）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。

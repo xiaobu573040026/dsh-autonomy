@@ -142,6 +142,14 @@ const token = skipPush ? "" : resolveToken();
 // 步数从 package.json 现算：写死过一次「13 步」，等 verify 长到 21 步时日志就开始说谎。
 const verifySteps = String(JSON.parse(fs.readFileSync(pkgPath, "utf8")).scripts?.verify ?? "").split(" && ").filter(Boolean).length;
 log(`跑 npm run verify（${verifySteps} 步）`);
+// 上一次 verify 若被打断，.test-tmp 里可能留下半成品（Windows 句柄延迟释放），
+// 下一轮 guard-vacuity 的「未变异基线」会先红，看起来像「测试未全绿」（第 50 轮实测踩到）。
+// 只清 vacuity 的两个工作目录：release-atomicity 测试自己也在用 .test-tmp，不能整目录删。
+for (const dir of ["vacuity", "vacuity-base"]) {
+  try {
+    fs.rmSync(path.join(ROOT, ".test-tmp", dir), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch {}
+}
 try {
   // Windows 下没有 npm 可执行文件，只有 npm.cmd，且必须 shell:true（A-DSH 发布脚本通病）。
   const isWin = process.platform === "win32";

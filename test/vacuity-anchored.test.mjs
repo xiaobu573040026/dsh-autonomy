@@ -17,7 +17,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { loadAnchors } from "../lib/core/anchors.js";
-import { MUTANTS } from "./vacuity-variants.mjs";
+import { MUTANTS } from "./fixtures/vacuity-variants.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const STATE = path.join(ROOT, ".state");

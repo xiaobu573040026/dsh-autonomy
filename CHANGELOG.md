@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.66] — 2026-12-05
+
+- 第 50 轮收口：变异体必须交代来历（每条带 anchorId/anchorNote + 4 条守卫），数据模块移入 test/fixtures 修掉「文档 63 / 实际 62」的计数口径；Windows 句柄延迟释放用 retry 区分瞬时占用；发布脚本跑 verify 前自清 vacuity 残留。66 步 / 63 文件 / 555 用例 / 157 导出
+
 ## [0.3.65] — 2026-12-04
 
 - 第 50 轮：结论保真度分母缺陷修掉（3.6% → 32.4%，按错误类别显式覆盖）；变异体必须交代来历（anchorId/anchorNote 两列 + 4 条守卫）；Windows 上 rmSync 的 EPERM 用重试区分瞬时占用；verify 66 步 / 63 文件 / 555 用例 / 157 导出

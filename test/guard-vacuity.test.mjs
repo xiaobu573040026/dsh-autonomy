@@ -13,7 +13,7 @@
 // 业界依据：变异测试（Jia & Harman 2010 的 mutation testing 综述）、Stryker 的 mutation score、
 // 以及 SRE 的「熔断器必须在真实故障下断开」——「看起来有守卫」不是证据，「故障时它会响」才是。
 import test from "node:test";
-import { MUTANTS } from "./vacuity-variants.mjs";
+import { MUTANTS } from "./fixtures/vacuity-variants.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -43,7 +43,9 @@ function cleanEnv(base = process.env) {
 
 
 function copyPackage(dst) {
-  fs.rmSync(dst, { recursive: true, force: true });
+  // maxRetries：Windows 上上一轮 verify 的句柄可能还没释放（与 release-atomicity 同一个坑）。
+  // 若这里留下半成品目录，后面「未变异基线」会先红，整轮 MKR 判据就全废了（第 50 轮实测踩到）。
+  fs.rmSync(dst, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   fs.mkdirSync(dst, { recursive: true });
   // 逐项拷贝，而不是 cpSync(ROOT, dst)：dst 在 ROOT 里面（.test-tmp），
   // cpSync 会判定「拷到自己的子目录」并拒绝（ERR_FS_CP_EINVAL）。
