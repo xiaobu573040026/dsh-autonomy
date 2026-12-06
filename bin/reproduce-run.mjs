@@ -6,7 +6,11 @@
 // 手册里的命令一旦自动化，「手册与实现漂移」就会当场暴露，而不是等三个月后有人照着做失败。
 //
 // 用法：在包根执行 `node bin/reproduce-run.mjs`。只读：不写任何状态文件。
-// 判定仍然由人做（脚本只负责把实际值摆出来），因为「期望」里有些是区间与关系，不是常数。
+// 判定分两层：
+//   ① 能机器判的（数字相等、形状对、不变量成立）必须机器判 —— 判不过就 exit 1；
+//   ② 判不了的（区间、语义是否真矛盾）把实际值打出来，标 [INFO]，不假装 [OK]。
+// 历史：v0.3.77 之前 §5/§7 写的是 add(..., true, ...)，恒 OK —— 第三方复核用「staleCount 跌破区间」
+// 与「consistency.length 从 7 变 8」证明它根本没判。
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -32,7 +36,7 @@ const ct = run(["bin/count-tests.mjs", "--check"]);
 add("1 规模", ct.ok, (ct.out.match(/文档数字一致：[^\n]*/) || ["(未匹配到「文档数字一致」)"])[0]);
 
 // §2 全量 verify 由调用方自己决定是否跑（约 10 分钟），这里只提示
-add("2 全量 verify", null, "未自动执行（约 10 分钟）：npm run verify；期望退出码 0、67 步、无 ✖");
+add("2 全量 verify", null, "未自动执行（约 4 分钟，会写 .test-tmp）：npm run verify；期望退出码 0、步数见 §1 的 count-tests 输出、无 ✖");
 
 // §3 八个场景
 const sc = run(["test/scenarios/run-all.mjs"]);
@@ -49,24 +53,29 @@ if (st.ok) {
   try {
     const j = JSON.parse(st.out);
     const k = j.kpi ?? {};
+    // 不变量（可机器判）：分母 + 作废 = 账本行数。三者任一读不到就算不过。
+    let ledgerRows = null;
+    try {
+      ledgerRows = fs.readFileSync(path.join(ROOT, ".state", "evidence-ledger.jsonl"), "utf8").split("\n").filter(Boolean).length;
+    } catch {}
+    // 容差 ±2：读账本与算 KPI 之间有并发追加（工具调用本身就在写账本）。
+    // 判据是「分母 + 作废 ≈ 账本行数」，不是精确相等 —— 精确相等会在任何一次并发写入时假红。
+    const sumOk = Number.isFinite(k.unpinnableTotal) && Number.isFinite(k.staleCount) && ledgerRows !== null
+      ? Math.abs(k.unpinnableTotal + k.staleCount - ledgerRows) <= 2
+      : null;
     add(
       "5 保真度",
-      true,
-      JSON.stringify({
-        fidelity: k.fidelity,
-        unpinnableTotal: k.unpinnableTotal,
-        staleCount: k.staleCount,
-        coveredHard: k.coveredHard,
-        coverage: k.coverage,
-      }),
+      typeof k.fidelity === "number" && k.fidelity > 0 && sumOk === true,
+      `fidelity=${k.fidelity} unpinnable=${k.unpinnableTotal} stale=${k.staleCount} 账本=${ledgerRows} 自洽=${sumOk} byErrorClass=${k.coverage?.byErrorClass} byPins=${k.coverage?.byPins}`,
     );
-    add(
-      "7 冲突候选",
-      true,
-      `consistency.length = ${Array.isArray(j.consistency) ? j.consistency.length : "非数组"}（逐条判是否真矛盾，不是数 0）`,
-    );
+    // 覆盖是「并集」不是「相加」：coveredHard = |hardCovered ∪ classCoverFor|，
+    // 而 byErrorClass 与 byPins 各自也按并集口径数 —— 所以 byErrorClass + byPins + byCallId 会大于 coveredHard。
+    // 手册旧版写成「≈ coveredHard」是错的（第 50 轮实测 525 vs 499）。
+    const cons = j.consistency;
+    const consOk = Array.isArray(cons) && cons.every((x) => x && typeof x.a === "string" && typeof x.b === "string" && typeof x.score === "number");
+    add("7 冲突候选", consOk, `consistency.length=${Array.isArray(cons) ? cons.length : "非数组"}（只判形状与可读性；是否真矛盾要逐条看 fact）`);
     const c = j.cacheHealth;
-    add("8 缓存健康", true, JSON.stringify({ keys: c ? Object.keys(c) : null, exitHook: c?.catalog?.exitHookRegistered }));
+    add("8 缓存健康", c?.catalog?.exitHookRegistered === true, JSON.stringify({ keys: c ? Object.keys(c) : null, exitHook: c?.catalog?.exitHookRegistered }));
   } catch (e) {
     add("5 保真度", false, `JSON.parse 失败：${e.message}`);
     add("7 冲突候选", false, "同上");

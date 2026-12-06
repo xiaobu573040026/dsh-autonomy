@@ -1064,9 +1064,9 @@ Windows 上追加会更新 ctime（元数据变了）。拿它当判据等于禁
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**70** 个，用例合计 **589** 条
+- 测试文件：**71** 个，用例合计 **593** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**73** 步
+- `npm run verify` 链：**74** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**160** 个（由 `bin/api-report.mjs` 生成）
 
@@ -1151,6 +1151,7 @@ Windows 上追加会更新 ctime（元数据变了）。拿它当判据等于禁
 71. `node --test test/catalog-stamp.test.mjs`
 72. `node --test test/jsonl-incremental.test.mjs`
 73. `node --test test/layout-sweep.test.mjs`
+74. `node --test test/schema-params.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -2135,3 +2136,51 @@ if (rows[index].validUntil) {
 `catalog-stamp.test.mjs` 3 条（外部改写不许被覆盖 / pending 记成 staleDrop / 版本戳没变照常写）。
 
 依据：`work/refs/REPRODUCE-dsh-autonomy.md` §22、`work/refs/ANCHORS.md` A-DSH266、TIMELINE 阶段 83。
+
+### 2.44 第 50 轮收口九：第三方冷启动复核（2026-12-07）
+
+**为什么做这件事**：前八轮收口全是我自己审自己。口径、判据、文档数字都由我维护，
+「我说它对了」与「它真的对了」之间没有任何独立环节。这一轮把复现手册交给一个
+只信磁盘与命令输出的复核者（子代理 `cold-audit`，任务书写明「不许相信任何『已完成』字样」），
+要求它把证据落到 `work/tmp/cold-audit/`。
+
+**核实为真的部分**（它跑出来的，不是我说的）：
+
+- `node bin/count-tests.mjs --check` exit 0（当时 70 文件 / 589 用例 / 73 步 / 11 工具 / 160 导出）；
+- `node bin/reproduce-run.mjs` 九节全部跑完、exit 0；
+- `node --test test/guard-vacuity.test.mjs` → `MKR = 33/33（空洞 0 条，空洞率 0.0%）`、
+  PROBE 通道自检 `passed=false outLen=608` 有效、耗时 170 秒；
+- 它自己手改三个变异体的 `from`（`no-fsync`→`durability`、`weak-confirmed-gate`→`evidence-strength`、
+  `incremental-ignores-inode`→`jsonl-incremental`），**三个守卫全部变红且失败用例名精确对应** ——
+  这条比任何数字都硬：守卫不是空转的；
+- 场景 8/8（301 条断言）、覆盖声明 13 行逐字一致、`exitHook:true` 且账本在增长、
+  变异体来历 `pass=4 fail=0`、自检 `0 必须 / 3 该补 / 8 干净`；
+- KPI 自洽：`staleCount 2347 + unpinnableTotal 1653 = 4000`。
+
+**判为「与声称不符」的 15 条，分三类**（这是本节的真正价值）：
+
+| 类别 | 条数 | 代表 |
+|---|---|---|
+| 实现错 | 3 | `bin/reproduce-run.mjs` 的 §5/§7 用 `add("…", true, …)` **恒标 OK** |
+| 手册错 | 8 | §1 写 67/577/70（实际 70/589/73）；§5 写 `byErrorClass 377`（实际 452–456） |
+| 文档错 | 4 | `README.md:417` 写「10 个硬编码变异体」，同段 422 行又写 33/33 |
+
+最严重的是第一条：**那个脚本的全部意义就是「一条命令证明我说的是真的」，而它有两节永远说 OK**。
+它比没有脚本更糟 —— 没有脚本时人知道自己没验；有脚本时人以为自己验过了。
+
+**修法（都已落地）**：
+
+1. `bin/reproduce-run.mjs` 头注释改成「判定分两层：能机器判的必须机器判、判不了的标 `[INFO]` 不假装 `[OK]`」；
+   §5 改成判不变量 `Math.abs(k.unpinnableTotal + k.staleCount - ledgerRows) <= 2`（容差理由是并发追加），
+   §7 判 `consistency` 每项的 `a`/`b`/`score` 形状，§8 判 `catalog.exitHookRegistered === true`。
+2. `autonomy_anchor` 的 schema **从来没声明 `reason`**，而 supersede 分支在 `lib/tools.js:362` 读它 ——
+   从工具调用层看，supersede 一直是不可用的（第 46 轮只修了 enum，没修参数）。补上声明，
+   并新增 `test/schema-params.test.mjs` 4 条：execute 里读到的每个 `args?.xxx` 都必须在 schema 里声明。
+3. 手册八处数字与一条关系式修正。**关系式那条是判据错不是数字错**：
+   旧版写 `byErrorClass + byPins + byCallId ≈ coveredHard`，而 `coveredHard` 是三者的**并集**，
+   实测相加 525 vs 并集 499 —— 重叠口径不能相加。
+4. `README.md` 两处去掉写死的数字（「上面 61 步」→「verify 链里」、「10 个变异体」→「每条变异体」）。
+
+**这一节的边界**：`docs/design.md` 里各历史小节的数字是**当时的快照**，不会跟着改 ——
+改了就是篡改历史。判断「现在是多少」只看 `docs/test-counts.md` 与 `node bin/count-tests.mjs --check`。
+本节之后的规模是 71 个测试文件 / 593 条用例 / verify 74 步 / 11 个工具 / 160 个导出、MKR 33/33。

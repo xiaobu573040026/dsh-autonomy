@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.78] — 2026-12-06
+
+- 第 50 轮收口九：第三方冷启动复核抓到三处「说了但没做」——bin/reproduce-run.mjs 的 §5/§7 用 add(..., true, ...) 恒标 OK（一个用来证明结论的脚本有两节永远说真），autonomy_anchor 的 schema 从未声明 reason 而 supersede 分支一直读它，autonomy_resolve 同族缺 reopen/reason。修法：三节改机器判据（分母+作废≈账本行数 ±2 / consistency 项形状 / exitHookRegistered===true）、schema 补三参数、新增 test/schema-params.test.mjs 4 条防「schema 未声明但 execute 在读」。手册八处数字与一条重叠口径关系式（三者相加 525 vs 并集 499）修正；README 与 design 的写死数字换成结构性表述。规模：71 文件 / 593 用例 / verify 74 步 / 11 工具 / 160 导出；MKR 33/33。
+
 ## [0.3.77] — 2026-12-06
 
 - 第 50 轮收口八之三：README 的 MKR 数字跟上 33/33（远端复核抓到的唯一真实漂移）。
