@@ -3,9 +3,9 @@
 这份表是 `node bin/count-tests.mjs --fix` 生成的。
 手改会在下一次生成时被覆盖；数字过期请改脚本的统计口径，或改测试本身。
 
-- 测试文件：**67** 个，用例合计 **577** 条
+- 测试文件：**68** 个，用例合计 **581** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**70** 步
+- `npm run verify` 链：**71** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**158** 个（由 `bin/api-report.mjs` 生成）
 
@@ -19,10 +19,11 @@
 | `test/archive-reachability.test.mjs` | 6 | 静态 |
 | `test/bitemporal.test.mjs` | 12 | 静态 |
 | `test/catalog-hygiene.test.mjs` | 8 | 静态 |
+| `test/catalog-stamp.test.mjs` | 3 | 静态 |
 | `test/cli-json.test.mjs` | 8 | 静态 |
 | `test/cli.test.mjs` | 18 | 静态 |
 | `test/client.test.mjs` | 27 | 静态 |
-| `test/concurrency.test.mjs` | 5 | 静态 |
+| `test/concurrency.test.mjs` | 6 | 静态 |
 | `test/config.test.mjs` | 6 | 静态 |
 | `test/contract.test.mjs` | 7 | 静态 |
 | `test/contradictions.test.mjs` | 7 | 静态 |
@@ -81,7 +82,7 @@
 | `test/vacuity-coverage.test.mjs` | 4 | 静态 |
 | `test/verify-coverage.test.mjs` | 6 | 静态 |
 | `test/write-concurrency.test.mjs` | 8 | 静态 |
-| **合计（不含场景脚本）** | **577** | |
+| **合计（不含场景脚本）** | **581** | |
 
 | 场景脚本 | 实跑断言数 |
 | --- | --- |

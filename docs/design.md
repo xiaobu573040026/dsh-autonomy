@@ -858,6 +858,72 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 **诚实边界**：这仍然不保证「所有历史缺陷都有变异体」。它保证的是「每个变异体都说得出
 自己从哪来」，以及「说不出来的那些必须写成 `null` + 具体轮次」。后者可审计，前者不可伪装。
 
+### 2.41 并发判据要控制「进程真的开始执行了」，不是猜一个延时
+
+外部审查 F7（`supersedeAnchor` 锁外快照）的修法只有五行，但**证明它修好了**花了三轮。
+这条记的是那三轮，因为同样的坑还会在下一个并发判据上出现。
+
+#### 一、三次都失败的写法
+
+| # | 做法 | 结果 | 失败机制 |
+|---|---|---|---|
+| 1 | 连写两个 `spawn` | 变异体**仍绿**（26/27） | 后到的那个在**锁外**就读到「已失效」，根本没进锁 —— 锁内有没有重查，表现完全一样 |
+| 2 | 传**绝对起跑时刻**（不是相对延时） | 单独跑 29/29，全量 verify **28/29** | 负载高时两进程「到点后读文件」的耗时差几十毫秒，仍会退化成先后执行 |
+| 3 | 再加**预热**（worker 先 `loadAnchors` 把分片读进页缓存） | 单独稳定，全量 verify **仍 28/29** | 预热缩小了读的差异，但没有消除「node 冷启动到底要多久」这个不确定量 |
+
+三次失败共同的方法错误：**我在猜一个新的延时**。第一次是 spawn 之后 350ms 删锁，第二次是把 350ms 换成绝对时刻，第三次是想让读更快一点。
+判据要的是「两个进程同时带着陈旧快照进锁」，而这件事的前提是「两个进程都已经开始执行」——
+`process.argv` 传一个时刻、或者 `setTimeout` 等一会儿，都只是**猜**它开始了。
+
+`work/tmp/probe-supersede-vacuity.cjs` 是转折点：它把整包复制到 `work/tmp/sv-probe`、注入变异、单独跑并发测试，
+结果 `EXIT 0`、6/6 全绿 —— 证明变异体在隔离环境里也测不出来，问题不在负载，在判据本身。
+（如果这一步没做，我会继续把 28/29 当成 flaky 去调延时。）
+
+#### 二、改成「等它报到」
+
+`work/dsh-autonomy/test/fixtures/supersede-worker.mjs` 增加第 4 个参数 `readyFile`：
+
+```js
+try {
+  loadAnchors(stateDir);      // 预热
+} catch {}
+if (readyFile) {
+  try { fs.writeFileSync(readyFile, "1", "utf8"); } catch {}
+}
+```
+
+测试侧不再猜时间，而是**等两个 ready 文件都出现再删锁**：
+
+```js
+const deadline = Date.now() + 15_000;
+while ((!fs.existsSync(readyA) || !fs.existsSync(readyB)) && Date.now() < deadline) {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
+assert.ok(fs.existsSync(readyA) && fs.existsSync(readyB),
+  "两个 worker 都得报到；少一个说明它们变成了先后执行，这条测试就失去意义");
+fs.rmSync(lockFile, { force: true });
+```
+
+语义上是：`ready` 之后的下一件事就是 `supersedeAnchor` → 锁外读快照 → 卡在锁上。
+两个 `ready` 都在，说明两个进程都已经在这条路上，删锁之后它们必然都带着**删锁之前**读到的快照进锁。
+「node 冷启动要多久」这个不可控量被消掉了 —— 它变慢只会让等待更久，不会让判据失效。
+
+首版漏了 `import fs from "node:fs";`，`writeFileSync` 被 `catch` 吞掉，测试会一直等到 15 秒超时；
+这个失败是**看得见的**（`两个 worker 都得报到` 断言），不是静默的。
+
+#### 三、实测
+
+- 隔离探针：注入 `supersede-no-inlock-check` → `EXIT 1`，唯一红的正是那条用例（962ms，比原来 350ms 延时 + 两次冷启动还快）。
+- `node --test test/concurrency.test.mjs` → 6/6。
+- `node --test test/guard-vacuity.test.mjs` → **`MKR = 29/29（空洞 0 条，空洞率 0.0%）`**。
+- 全量 `npm run verify` → 见 `work/tmp/verify-r50al.log`（本轮）。
+
+#### 四、这条对以后的要求
+
+1. **并发判据不许用「等一会儿」表达「它已经开始了」**；要么让它写信号文件，要么让它打印一行，要么用同一把锁把它卡住。
+2. **变异体在隔离环境里跑不通，就不是负载问题**。`probe-*` 探针的成本是几十秒，比反复重跑全量 verify（每次几分钟、且不知道有没有真跑到）便宜得多。
+3. **「单独跑稳定、全量跑偶发」要按确定性排查**，不要按 flaky 处理：两者只差负载，而负载恰好是最容易掩盖「猜延时」的地方。
+
 ## 3. 能力边界（诚实清单）
 
 
@@ -895,9 +961,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**67** 个，用例合计 **577** 条
+- 测试文件：**68** 个，用例合计 **581** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**70** 步
+- `npm run verify` 链：**71** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**158** 个（由 `bin/api-report.mjs` 生成）
 
@@ -979,6 +1045,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 68. `node --test test/lock-safety.test.mjs`
 69. `node --test test/jsonl-race.test.mjs`
 70. `node --test test/jsonl-tail.test.mjs`
+71. `node --test test/catalog-stamp.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1912,3 +1979,54 @@ throw new Error(`mutateJsonl 连续 3 次在读写之间被追加打断（${file
 `fidelity` 认类别覆盖、`byTool` 不认；`skipped` 认半截行、`tailPartial` 不认。
 这类分歧不会让单个测试变红，却会让面板说的和 CLI 说的不一致 —— 那正是第 50 轮开头花整轮去追的那件事（A-247）。
 
+## 2.40 第 50 轮收口七：外部审查剩下的两条（F4 缓存、F7 锁外快照）
+
+来源：`work/tmp/review-impl.md` 的 F4 与 F7。两条都不是算错数，而是**「别人的进程也在写同一个目录」这件事没被当成前提**。
+
+### 一、F7：`supersedeAnchor` 的「这条还活着吗」只在锁外抓一次照
+
+原实现：锁外 `loadAnchors` → 查 `target.validUntil` → 锁内只做「找到 + 改写」。
+
+两个进程同时推翻同一条锚点时，两者都能通过锁外那次检查；后拿锁的那个会把先到的 `supersededReason`
+覆盖掉，而且**不报任何错**。同一类问题在第 50 轮前半段已经修过两次（`writeAnchor` 的 id、`gate.recordFailure` 的 id），
+这一处是漏网的第三处。
+
+修法：把判据挪到 `mutateJsonl` 回调里（真正要写的那一刻），锁外那次只用来提前给一句好读的错误。
+
+```js
+if (rows[index].validUntil) {
+  throw new AnchorRejected(`锚点 ${id} 已于 ${rows[index].validUntil} 失效，不得重复推翻`);
+}
+```
+
+### 二、F7 的守卫本身踩了两个坑（值得单独记）
+
+1. **变异体第一次没被打死（26/27）**：两个 worker 的 `spawn` 有先后，后到的那个在**锁外**就读到「已失效」、
+   根本没进锁 —— 于是「锁内不重查」与「锁内重查」表现完全一样。改成传**绝对起跑时刻**（不是相对延时，
+   相对延时会被 spawn 间隔整体平移）之后才测得出。
+2. **全量 verify 下又变回 28/29**：机器有负载时，两进程「到点后读文件」的耗时差能到几十毫秒，足够让先到的写完。
+   修法是**先预热**：worker 里先 `loadAnchors(stateDir)` 把分片读进页缓存，再对齐起跑。
+   预热之后连跑 3 次 concurrency 与 2 次 vacuity 都是满分。
+
+结论写进判据：**并发类测试必须同时控制「起跑时刻」和「到点后第一次读的耗时」**，只对齐前者不够。
+
+### 三、F4：`flushCatalog` 不看版本戳就整份写回
+
+真宿主里插件在进程 A 累统计、用户在终端 B 跑 `node bin/autonomy.mjs scan` 写同一份 `tools.json`。
+原实现 `flushCatalog` 直接 `saveCatalog(cache)`，把 B 刚写的条目整份覆盖掉。
+
+修法两条：
+
+- `flushCatalog` 写前比对 `fileStamp`（mtime+size+ctime+ino 四元组），不一致就**不写**；
+- `loadCatalog` 发现磁盘变了、而内存里还攒着没落盘的增量时，把增量记进 `staleDrops` 再清零 ——
+  丢自己的增量比改别人的文件诚实，但**丢多少必须可观测**，否则「统计偶尔少几次」永远查不清。
+
+`saveCatalog` 里 `writeStats.set(key, { writes: ... })` 改成展开旧值：原写法每次新建对象，会把别的字段冲掉。
+
+### 四、这一轮的规模
+
+变异体 26 → 29（新增 `supersede-no-inlock-check`、`flush-no-stamp-check`、`stale-drop-not-counted`），
+**MKR 29/29、空洞 0**；测试 67 → 68 文件、577 → 581 用例、verify 70 → 71 步；
+`catalog-stamp.test.mjs` 3 条（外部改写不许被覆盖 / pending 记成 staleDrop / 版本戳没变照常写）。
+
+依据：`work/refs/REPRODUCE-dsh-autonomy.md` §22、`work/refs/ANCHORS.md` A-DSH266、TIMELINE 阶段 83。

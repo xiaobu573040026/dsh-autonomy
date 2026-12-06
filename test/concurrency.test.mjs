@@ -166,3 +166,59 @@ test("八个进程并发首写锚点：id 必须唯一（第 50 轮外部审查 
   assert.equal(ids.filter((id) => /^A-\d{3}$/.test(id)).length, 8, "id 形状不对：" + ids.join(","));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("两个进程同时推翻同一条锚点：只许一个成功（第 50 轮外部审查 F7）", async () => {
+  const dir = fresh("supersede-race");
+  const { writeAnchor } = await import("../lib/core/anchors.js");
+  const anchor = writeAnchor(
+    dir,
+    {
+      title: "并发推翻的样本锚点",
+      fact: "这条锚点只用来测 supersede 的并发语义，不参与任何结论",
+      triggers: ["并发推翻"],
+      falsify: "如果锁内不重查 validUntil，会看到两个进程都成功、后到的 reason 覆盖先到的",
+      links: [],
+      kind: "fact",
+      confidence: "unverified",
+    },
+    { skipLinkCheck: true, allowFirstWithoutLinks: true },
+  );
+
+  // 确定性做法：先由测试进程占住 anchors/.lock。两个 worker 会**在锁外读完快照**之后卡在获取锁，
+  // 再同时放行 —— 于是「两个都带着陈旧快照进锁」是必然的，不依赖调度运气。
+  // 只靠对齐起跑时刻不够：全量 verify 下实测仍会漏（28/29），因为后到的那个可能在锁外就被拦。
+  const lockFile = path.join(dir, "anchors", ".lock");
+  const readyA = path.join(dir, "ready-a");
+  const readyB = path.join(dir, "ready-b");
+  fs.writeFileSync(lockFile, String(process.pid), "utf8");
+  const pendingResults = Promise.all([
+    runWorker("supersede-worker.mjs", [dir, anchor.id, "0", readyA]),
+    runWorker("supersede-worker.mjs", [dir, anchor.id, "0", readyB]),
+  ]);
+  // 等两个 worker 都报到（各自写了 ready 文件）再放行。
+  // 固定延时不可靠：node 冷启动 + 模块加载在负载高时能到几百毫秒，猜短了就等于两个 worker 先后执行，
+  // 后到的那个在**锁外**就被拦 —— 「锁内有没有重查」表现完全一样，变异体永远测不出来
+  // （第 50 轮实测：固定 350ms 时全量 verify 反复 28/29）。
+  const deadline = Date.now() + 15_000;
+  while ((!fs.existsSync(readyA) || !fs.existsSync(readyB)) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(
+    fs.existsSync(readyA) && fs.existsSync(readyB),
+    "两个 worker 都得报到；少一个说明它们变成了先后执行，这条测试就失去意义",
+  );
+  fs.rmSync(lockFile, { force: true });
+  const results = await pendingResults;
+  const codes = results.map((row) => row.code);
+  assert.equal(codes.filter((code) => code === 0).length, 1, "必须恰好一个成功，实得退出码：" + JSON.stringify(codes));
+  assert.equal(
+    codes.filter((code) => code === 3).length,
+    1,
+    "另一个必须以「已于…失效」被拒，实得：" + results.map((row) => row.stderr).join(" | "),
+  );
+
+  const { rows } = readRows(path.join(dir, "anchors", "general.jsonl"));
+  assert.equal(rows.length, 1, "推翻是就地改写，不该多出一行");
+  assert.ok(rows[0].validUntil, "推翻必须落盘");
+  fs.rmSync(dir, { recursive: true, force: true });
+});

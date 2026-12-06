@@ -20,4 +20,5 @@ export const KNOWN_UNDECIDED = {
   "A-270": "属 VS Code 扩展宿主（装了新 vsix 但不 Reload Window 仍在跑旧代码），本包不涉及。",
   "A-272": "DSH 工具注册要求 output 同时声明 schema 与 render —— 本包已在 lib/tools.js 末尾统一补齐（真宿主事故「8 个工具全部注册失败」之后加的），没有可变异点。",
   "A-274": "属 ops_edit_file（保留 mtime，同等长度改动会被 git 的 stat 缓存漏检）；本包 writeAtomic 走 rename，mtime 会更新，性质不同。",
+  "A-277": "属 ops-ultra 会话（`portList` 集成测试依赖 netstat 采样时序会 flaky，修法是把解析抽成纯函数 `parseNetstat`/`filterPorts` 用固定样本断言），锚点写进共享 .state，但对应代码在 dsh-ops-ultra 包，不在本包。",
 };
