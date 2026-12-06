@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.75] — 2026-12-06
+
+- 第 50 轮收口八：只追加时增量续读，工具调用路径上的全量解析 73ms → 4ms（readJsonl 四条判据，任一不成立退回全量）。# …MKR 29/29 → 31/31；verify 72 步 / 69 文件 / 585 用例。
+
 ## [0.3.74] — 2026-12-06
 
 - 第 50 轮收口七：并发判据从「猜延时」改成「等报到」；supersedeAnchor 锁内重查（F7）；flushCatalog 写前比对版本戳（F4）。# …MKR 26/26 → 29/29；verify 71 步 / 68 文件 / 581 用例。

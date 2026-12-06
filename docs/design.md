@@ -924,6 +924,67 @@ fs.rmSync(lockFile, { force: true });
 2. **变异体在隔离环境里跑不通，就不是负载问题**。`probe-*` 探针的成本是几十秒，比反复重跑全量 verify（每次几分钟、且不知道有没有真跑到）便宜得多。
 3. **「单独跑稳定、全量跑偶发」要按确定性排查**，不要按 flaky 处理：两者只差负载，而负载恰好是最容易掩盖「猜延时」的地方。
 
+### 2.42 只追加时增量续读：把工具调用路径上的 70ms 降到 4ms
+
+#### 一、问题
+
+外部审查（spec 侧重 F1）指出：`tools/result` 每次工具调用都在同步路径上读整份账本。
+实测（`work/tmp/bench-readjsonl.cjs`，`evidence-ledger.jsonl` 2,559,458 字节 / 4000 行）：
+
+| 场景 | 耗时 |
+|---|---|
+| 冷读（首次） | **70 ms** |
+| 缓存命中（同一版本戳） | 4 ms |
+| 追加一行后再读 | **73 ms** |
+
+第三行是关键：`decideCompression` 每记一条不可压结果就 `appendJsonl`，下一次调用又判重一次（`rows.some(row => row.callId === callId)`）。
+于是**每一次工具调用后，下一次调用都要付 70ms 全量解析**，而且账本还在长（4000 行 → 10000 行就是 175ms）。
+这不是「启动时一次」的开销，是每个回合都付的。
+
+#### 二、修法：只追加就只读尾巴
+
+`readJsonl` 原本已有「版本戳相同 → 直接返回缓存」的快路径。补的是第二条快路径：
+**版本戳变了，但只是被追加过**，就只解析新增的字节。
+
+判据（写在 `lib/core/store.js` 的 `readJsonl` 里，四条全成立才走增量）：
+
+```js
+    if (hit && hit.stamp !== stamp && hit.tailOffset > 0 && hit.tailPartial !== true) {
+      const parts = fileParts(file);
+      const onlyAppended = !!parts && parts.ino === hit.ino && parts.size > hit.fileSize;
+```
+
+1. `hit.tailOffset > 0`：上次读到的末尾落在**行边界**（不是半行）。
+2. `hit.tailPartial !== true`：上次没读到半行。
+3. `parts.ino === hit.ino`：同一个文件被追加，不是被 `rename` 换掉（原子写会换 inode）。
+4. `parts.size > hit.fileSize`：确实变大了。
+
+任何一条不成立就**退回全量**。这条原则写进了注释：`「增量读错」比「慢 70ms」贵得多`。
+
+#### 三、两处判据错误（都实测出来的）
+
+**1. 不要用 ctime 判断「只追加」**。首版加了 `parts.ctimeMs === hit.ctimeMs`，实测增量从不生效：
+Windows 上追加会更新 ctime（元数据变了）。拿它当判据等于禁用整个特性。真正要排除的是「整份 rename 改写」——那会换 inode，`ino` 检查足够。
+
+**2. 测试样本必须比旧内容更长**。守卫里「rename 改写」那条首版把新内容写成 1 行（旧的是 2 行），于是
+「去掉 inode 检查」的变异体被 `size > fileSize` 兜住了 —— 测试绿，变异体也绿，看起来一切正常。
+改成新内容 3 行之后，变异体才被抓住（`incremental-ignores-inode` → `test/jsonl-incremental.test.mjs` 红）。
+
+这条和第二十八条原则是同一件事：**变异体不变红的时候，先怀疑变异体本身无效**，别急着说守卫是空的。
+
+#### 四、实测
+
+- `work/tmp/bench-readjsonl.cjs`：`{"sizeBytes":2559623,"rows":4000,"cold":57,"warm":2,"afterAppend":4,"afterAppendRows":4001}` —— 追加后 **73ms → 4ms**。
+- `test/jsonl-incremental.test.mjs` 4 条（增量与全量答案一致 / rename 后必须重读 / 上次半行不许增量 / 追加的坏行照常计数）。
+- 变异体 2 条（`incremental-ignores-inode`、`incremental-drops-bad-lines`）都被打死 → **MKR 31/31（空洞 0）**。
+- 相关既有守卫全绿：`jsonl-tail` / `jsonl-race` / `state-schema` / `fuzz-state` / `snapshot-read` / `durability` 共 31 条。
+
+#### 五、已知边界
+
+**外部进程就地改写同一个文件且变得更长**（不换 inode、不动 ctime 之外的东西）时，增量仍会读错。
+本包所有写路径只有两种：`appendJsonl`（追加）与 `writeAtomic`（写 tmp 再 rename）。后者会换 inode。
+所以这条边界在本包内不可达；但它是边界，不是「不可能」，将来若引入第三种写路径必须回来改这里。
+
 ## 3. 能力边界（诚实清单）
 
 
@@ -961,11 +1022,11 @@ fs.rmSync(lockFile, { force: true });
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**68** 个，用例合计 **581** 条
+- 测试文件：**69** 个，用例合计 **585** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**71** 步
+- `npm run verify` 链：**72** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**158** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**159** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -1046,6 +1107,7 @@ fs.rmSync(lockFile, { force: true });
 69. `node --test test/jsonl-race.test.mjs`
 70. `node --test test/jsonl-tail.test.mjs`
 71. `node --test test/catalog-stamp.test.mjs`
+72. `node --test test/jsonl-incremental.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |

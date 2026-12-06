@@ -307,4 +307,25 @@ export const MUTANTS = [
     anchorId: null,
     anchorNote: "第 50 轮收口七：外部审查 F4，staleDrops 必须可观测",
   },
+  {
+    id: "incremental-ignores-inode",
+    why: "增量续读若不认 inode，整份 rename 改写会被当成「追加」，读到的是旧内容 + 新尾巴（第 50 轮收口八）",
+    file: "lib/core/store.js",
+    from: "      const onlyAppended = !!parts && parts.ino === hit.ino && parts.size > hit.fileSize;",
+    to: "      const onlyAppended = !!parts && parts.size > hit.fileSize;",
+    guard: "test/jsonl-incremental.test.mjs",
+    anchorId: null,
+    anchorNote: "第 50 轮收口八：review-spec F1，增量续读的失效模式是静默读到旧内容",
+  },
+  {
+    id: "incremental-drops-bad-lines",
+    why: "增量读把新增的坏行吞掉，账本就从「有坏行」变成「很干净」（第 50 轮收口八）",
+    file: "lib/core/store.js",
+    from: "              skipped: hit.skipped + parsedTail.skipped,\n              badLines: hit.badLines.concat(parsedTail.badLines),\n              ...(parsedTail.tailPartial === true ? { tailPartial: true } : {}),",
+    to: "              skipped: hit.skipped,\n              badLines: hit.badLines.concat(parsedTail.badLines),\n              ...(parsedTail.tailPartial === true ? { tailPartial: true } : {}),",
+    guard: "test/jsonl-incremental.test.mjs",
+    anchorId: null,
+    anchorNote: "第 50 轮收口八：坏行必须如实计数，增量读也不例外",
+  },
 ];
+

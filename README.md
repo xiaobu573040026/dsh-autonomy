@@ -338,7 +338,7 @@ node -p "require('./lib/core/state.js') && 'disk-ok'"
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 71 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 72 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
@@ -371,7 +371,7 @@ node --test test/recall-quality.test.mjs # 召回质量（含反向写入顺序�
 node test/panel-behavior.test.mjs        # 面板前端真执行，43 条
 node --test test/panel-theme.test.mjs     # 独立控制台主题契约，4 条（浅色覆盖 / 深色默认 / 状态色走变量）
 node --test test/contract.test.mjs        # 对外承诺守卫，7 条（README/design 不许写死自检项数 / 描述与实现同口径 / 建议文本不许混历史 / manifest 的 inject 覆盖实际用到的服务）
-node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（158 个导出）
+node bin/api-report.mjs --check          # docs/api.md 与源码签名是否一致（159 个导出）
 npm run verify-host                 # 宿主是否真的加载了本插件（看磁盘痕迹 + 源码是否比进程新）
 npm run install -- --check          # profile 登记体检查（不写盘）
 ```
@@ -419,7 +419,7 @@ node --test test/snapshot-read.test.mjs   # 6 条：窗口内不变 / 窗口外�
   `confirmed` 的样本门槛 `< 6` → `< 1`、白名单里删掉 `"supersede"`。
 - 流程：整包逐项复制到 `.test-tmp/vacuity/<id>` → 注入一处变异 → 跑对应守卫 → **必须 exit≠0**。
   未变异的副本先跑一遍作基线，否则红可能是环境问题。
-- 指标 `MKR = killed / total`，当前 **29/29**（空洞率 0）。挂在 verify 链里，红了就是有守卫在空转。
+- 指标 `MKR = killed / total`，当前 **31/31**（空洞率 0）。挂在 verify 链里，红了就是有守卫在空转。
   每个变异体必须交代来历（`anchorId` 或「第 N 轮修了什么」），且每条 trap 锚点必须有归属：变异体钉住，或在 `test/fixtures/vacuity-decisions.mjs` 写明为什么构造不出变异体（50 条），`node bin/vacuity-candidates.mjs` 会把「有 trap 锚点但没变异体守护」的缺口列出来（候选数不写死在文档里 —— 每加一条变异体就要改一次文档，是自身制造漂移）。
 
 **这套东西第一版给出了 10/10 全绿 —— 而那是假的。** 单点探针发现 `no-fsync` 那条

@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-06T03:44:43.902Z｜文件 22 个｜导出 158 个
+生成时间：2026-12-06T12:26:49.337Z｜文件 22 个｜导出 159 个
 
 ## 速查表（按文件）
 
@@ -139,6 +139,7 @@
 | `lib/core/store.js` | `at` | `stateRoot, ...parts` | 变量 path |  |
 | `lib/core/store.js` | `clearReadCache` | `（无）` | 无 return（可能抛异常或纯副作用） |  |
 | `lib/core/store.js` | `dirSize` | `dir` | { bytes, total, files } |  |
+| `lib/core/store.js` | `fileParts` | `file` | { size, mtimeMs, ctimeMs, ino } \| null |  |
 | `lib/core/store.js` | `fileStamp` | `file` | string \| null |  |
 | `lib/core/store.js` | `invalidateReadCache` | `file` | boolean |  |
 | `lib/core/store.js` | `migrateLegacyFiles` | `stateRoot` | 数组 | 是 |
