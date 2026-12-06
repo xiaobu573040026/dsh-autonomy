@@ -985,6 +985,48 @@ Windows 上追加会更新 ctime（元数据变了）。拿它当判据等于禁
 本包所有写路径只有两种：`appendJsonl`（追加）与 `writeAtomic`（写 tmp 再 rename）。后者会换 inode。
 所以这条边界在本包内不可达；但它是边界，不是「不可能」，将来若引入第三种写路径必须回来改这里。
 
+### 2.43 两路外部审查 19 条 finding 的最终处置
+
+两个子代理各出一份报告（`work/tmp/review-spec.md` 9 条、`work/tmp/review-impl.md` 10 条）。
+到 v0.3.76 为止，除「明确判否」与「已知边界」外全部落地。这张表的存在理由：
+**留着悬空的 finding，等于把「还没看」伪装成「没问题」**。
+
+#### 一、实现侧 10 条（`review-impl.md`）
+
+| # | 问题 | 处置 |
+|---|---|---|
+| F1 | `appendJsonl` 无锁与 `mutateJsonl` 整份覆写竞争 | **已修**（v0.3.72）：`mutateJsonl` 写前 `fileSizeOrNull` 重检，变大就重读重做，最多 3 次 |
+| F2 | `gate.recordFailure` 锁外算 id | **已修**（v0.3.71）：整段进一次 `mutateJsonl`，锁内查同指纹并算 `maxId` |
+| F3 | `writeAnchor` 锁外算 id | **已修**（v0.3.71）：`withFileLock(anchorFile(...))` 锁内 `loadAnchors` + `nextId` + `appendJsonl` |
+| F4 | `flushCatalog` 不看版本戳整份写回 | **已修**（v0.3.74）：写前比对 `fileStamp`，不一致就不写并记 `staleDrops` |
+| F5 | `withLockPath` 僵死锁 `rm`+`wx` 非原子、`finally` 无条件删锁 | **已修**（v0.3.70）：`LOCK_NONCE` + `lockHolderAlive` + `rename` 抢占 + 只删自己的锁 |
+| F6 | `sweepStaleTemps` 生产零调用 | **已修**（v0.3.76）：新增 `sweepLayoutTemps(stateRoot)`，`ensureLayout` 启动时调用；`sweepStaleTemps` 改为返回清理条数 |
+| F7 | `supersedeAnchor` 锁外快照 | **已修**（v0.3.74）：`mutateJsonl` 回调内重查 `rows[index].validUntil` |
+| F8 | `computeKpi` 的 `byTool`/`uncovered` 漏算类别覆盖 | **已修**（v0.3.73）：细项与顶层认同一把尺子 |
+| F9 | `readJsonl` 把正在追加的末行当坏行 | **已修**（v0.3.73）：照计 `skipped`、另标 `tailPartial` |
+| F10 | `writeAtomic` 只比 `size`，同 size 覆写检测不到 | **已知边界**：可靠检测要哈希，等于每次写多读一遍（写放大一倍）。当前所有写路径的「同 size 覆写」都不存在（写的是完整新内容，长度几乎总在变），这条留着并在 §2.37 写明前提 |
+
+#### 二、规格侧 9 条（`review-spec.md`）
+
+| # | 问题 | 处置 |
+|---|---|---|
+| F1 | `tools/result` 每次工具调用在同步路径做整文件 IO | **已修**（v0.3.75）：`readJsonl` 只追加时增量续读，实测追加后 73ms → 4ms；耗时写入的是有界数组（`durations` 最多 20 条） |
+| F2 | `/panel` 每次请求重读 `package.json` | **判否**：面板 2 秒轮询一次，单次读 + parse 一份 3KB JSON 实测 <1ms。加缓存要引入第二份失效逻辑（版本文件被发布脚本改写），收益低于复杂度 |
+| F3 | 卸载清理只覆盖 ticker，不覆盖 in-flight 同步写 | **已知边界**：Node 同步写不可取消。真正要防的「写到一半留下坏文件」由 `writeAtomic`（tmp + rename）保证；`ticker` 已加 disposed 守卫 |
+| F4 | `tools/pre-execute` 返回的 verdict 形状与宿主 `PreToolDecision` 未对齐 | **判否（无证据）**：报告自己标了「疑似，未找到契约证据」。反证：若形状真错，该钩子会整体失效，闸门 4000 余次判定不可能长期正常；27 451 步真机运行无相关异常 |
+| F5 | `agent/pre-step` 注入依赖 `decision.kind === "enter"` | **判否（未证实）**：同一理由 —— 每轮提醒都在正常注入 |
+| F6 | HTTP 路由注册在 `ctx.effect` 内，卸载不回滚 | **判否（未复现）**：插件卸载后整包失效，路由自然 404；未见重复注册导致的双响应 |
+| F7 | `tools/change` 监听里全量注册表探测 | **判否**：注册表变更频率极低（启动一次 + 装插件时），不做增量 |
+| F8 | `package.json` 缺 `engines.dsh` | **判否**：不知道目标 DSH 版本范围，写错会把能装的环境挡在门外，比不写更糟。要写必须先测出「哪些版本真能跑」 |
+| F9 | 工具参数是裸 JSON Schema 而非宿主 shape | **判否**：宿主当前接受；改 shape 属跨版本兼容风险，收益只在「未来可能更严」 |
+
+#### 三、这张表不覆盖什么
+
+三个 P0/P1 判否项都建立在「27 451 步真机运行没有出现相应症状」上。
+这是**运行证据**，不是契约证据。如果将来 DSH 改了钩子签名，这三条会同时从「判否」变成「必须修」——
+届时的征兆是：闸门突然全部放行（F4）、每轮提醒消失（F5）、`/panel` 出现两份响应（F6）。
+看到这三个征兆先回来看这张表，不要从零开始查。
+
 ## 3. 能力边界（诚实清单）
 
 
@@ -1022,11 +1064,11 @@ Windows 上追加会更新 ctime（元数据变了）。拿它当判据等于禁
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**69** 个，用例合计 **585** 条
+- 测试文件：**70** 个，用例合计 **589** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**72** 步
+- `npm run verify` 链：**73** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
-- 导出：**159** 个（由 `bin/api-report.mjs` 生成）
+- 导出：**160** 个（由 `bin/api-report.mjs` 生成）
 
 > 这段数字是脚本生成的，不要手改。改了会在下一次 `count-tests.mjs --fix` 时被覆盖，
 > 而 `--check` 会在 verify 链里把不一致变成红灯。
@@ -1108,6 +1150,7 @@ Windows 上追加会更新 ctime（元数据变了）。拿它当判据等于禁
 70. `node --test test/jsonl-tail.test.mjs`
 71. `node --test test/catalog-stamp.test.mjs`
 72. `node --test test/jsonl-incremental.test.mjs`
+73. `node --test test/layout-sweep.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |

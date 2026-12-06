@@ -7,6 +7,16 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.76] — 2026-12-06
+
+- 第 50 轮收口八之二：sweepStaleTemps 接进启动路径（此前生产零调用），两路外部审查 19 条 finding 逐条处置（实现侧 9 修 1 边界，规格侧 1 修 1 边界 7 判否）。
+
+# 第 50 轮收口八之二（v0.3.76）
+
+- review-impl F6：`sweepStaleTemps` 生产零调用 —— 函数写好了、有单测，但 `grep -rn sweepStaleTemps lib bin scripts` 只命中定义处与测试。新增 `sweepLayoutTemps(stateRoot)` 覆盖整份 LAYOUT，`ensureLayout` 启动时调用，`sweepStaleTemps` 改为返回清理条数；`test/layout-sweep.test.mjs` 4 条。
+- 19 条 finding 处置表进 `docs/design.md` §2.43：判否的 7 条都写了理由，其中三条 P0/P1 建立在「27 451 步真机运行没有相应症状」上，属运行证据而非契约证据，并写明将来什么征兆该回头。
+- MKR 31/31 → 33/33（空洞率 0.0%）；70 文件 / 589 用例 / verify 73 步 / 160 导出。
+
 ## [0.3.75] — 2026-12-06
 
 - 第 50 轮收口八：只追加时增量续读，工具调用路径上的全量解析 73ms → 4ms（readJsonl 四条判据，任一不成立退回全量）。# …MKR 29/29 → 31/31；verify 72 步 / 69 文件 / 585 用例。

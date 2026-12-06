@@ -327,5 +327,26 @@ export const MUTANTS = [
     anchorId: null,
     anchorNote: "第 50 轮收口八：坏行必须如实计数，增量读也不例外",
   },
+  {
+    id: "sweep-removes-fresh",
+    why: "清扫不判年龄就会删掉别人正在写的 tmp（第 50 轮收口八，review-impl F6）",
+    file: "lib/core/store.js",
+    from: "        if (now - fs.statSync(full).mtimeMs < STALE_TMP_MS) continue;",
+    to: "        if (false) continue;",
+    guard: "test/layout-sweep.test.mjs",
+    anchorId: null,
+    anchorNote: "第 50 轮收口八：陈旧 tmp 清扫必须先判年龄",
+  },
+  {
+    id: "sweep-count-zero",
+    why: "清了几条不报出来，就等于不知道有没有清（第 50 轮收口八）",
+    file: "lib/core/store.js",
+    from: "        removed += 1;",
+    to: "        removed += 0;",
+    guard: "test/layout-sweep.test.mjs",
+    anchorId: null,
+    anchorNote: "第 50 轮收口八：静默清理等于不知道有没有清",
+  },
+
 ];
 

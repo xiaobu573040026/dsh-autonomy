@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-06T12:26:49.337Z｜文件 22 个｜导出 159 个
+生成时间：2026-12-06T13:02:26.258Z｜文件 22 个｜导出 160 个
 
 ## 速查表（按文件）
 
@@ -152,7 +152,8 @@
 | `lib/core/store.js` | `rewriteJsonl` | `file, rows` | 无 return（可能抛异常或纯副作用） | 是 |
 | `lib/core/store.js` | `rotateJsonl` | `file, { keep = 4000, archiveFile = null } = {}` | 调用 withLockRetry(path.join(path.dirname(fil(…) | 是 |
 | `lib/core/store.js` | `rowShapeProblems` | `row, keys` | 数组 \| 变量 keys |  |
-| `lib/core/store.js` | `sweepStaleTemps` | `file` | 无 return（可能抛异常或纯副作用） | 是 |
+| `lib/core/store.js` | `sweepLayoutTemps` | `stateRoot` | 变量 removed |  |
+| `lib/core/store.js` | `sweepStaleTemps` | `file` | 变量 removed | 是 |
 | `lib/core/store.js` | `trimArchive` | `file, { keep = ARCHIVE_KEEP } = {}` | 调用 withLockRetry(path.join(path.dirname(fil(…) |  |
 | `lib/core/store.js` | `trimArchiveUnlocked` | `file, keep = ARCHIVE_KEEP` | { trimmed, kept } \| { trimmed, cut, kept, keep } | 是 |
 | `lib/core/store.js` | `withFileLock` | `file, fn` | 调用 withLockRetry(path.join(path.dirname(fil(…) |  |
