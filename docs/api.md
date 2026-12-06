@@ -8,7 +8,7 @@
 > decision 本身、`driver` 没有 `listObjectives`），每次都靠真跑才发现。
 > 类型系统管不到跨文件的运行时形状，注释里的形状会过期 —— 形状只能由代码本身给出。
 
-生成时间：2026-12-05T12:33:32.163Z｜文件 22 个｜导出 158 个
+生成时间：2026-12-06T03:44:43.902Z｜文件 22 个｜导出 158 个
 
 ## 速查表（按文件）
 
@@ -145,7 +145,7 @@
 | `lib/core/store.js` | `mutateJsonl` | `file, mutate` | 调用 withLockRetry(path.join(path.dirname(fil(…) \| { changed, false, count, skipped, badLines } \| { changed, true, count, skipped, badLines } | 是 |
 | `lib/core/store.js` | `readCacheStats` | `（无）` | 对象字面量 |  |
 | `lib/core/store.js` | `readJson` | `file, fallback` | { value, fallback, corrupt, false } \| { value, corrupt, false } \| { value, fallback, corrupt, true, error } |  |
-| `lib/core/store.js` | `readJsonl` | `file, limit = Infinity` | { rows, skipped, badLines } |  |
+| `lib/core/store.js` | `readJsonl` | `file, limit = Infinity` | 对象字面量 \| { rows, skipped, badLines } |  |
 | `lib/core/store.js` | `readJsonlHealth` | `stateRoot` | 对象字面量 |  |
 | `lib/core/store.js` | `resolveStateDir` | `{ stateDir, packageRoot }` | 变量 path |  |
 | `lib/core/store.js` | `rewriteJsonl` | `file, rows` | 无 return（可能抛异常或纯副作用） | 是 |

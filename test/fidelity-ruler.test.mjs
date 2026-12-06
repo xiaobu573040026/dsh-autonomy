@@ -282,3 +282,36 @@ test("判据表本身不许退化成「什么都可压」", () => {
     assert.equal(judge.compressible(sample).compressible, false, `这条不该被判可压：${sample.text}`);
   }
 });
+
+test("按工具统计与待补清单都必须认错误类别覆盖（review-impl F8）", () => {
+  const root = freshState();
+  const ledgerFile = store.at(root, store.LAYOUT.evidenceLedger);
+  // 两条失败行都归到 ssrf-blocked 类，由同一条锚点（A-235）认领。
+  store.appendJsonl(ledgerFile, {
+    callId: "c-ssrf-1",
+    tool: "ops_bash",
+    outcome: "error",
+    reason: "failure-evidence",
+    pins: ["ssrf-blocked"],
+    errorClass: "ssrf-blocked",
+    head: "SSRF blocked: example.com resolves to private address 198.18.0.4",
+  });
+  store.appendJsonl(ledgerFile, {
+    callId: "c-ssrf-2",
+    tool: "web_fetch",
+    outcome: "error",
+    reason: "failure-evidence",
+    pins: ["ssrf-blocked"],
+    errorClass: "ssrf-blocked",
+    head: "SSRF blocked: raw.githubusercontent.com resolves to private address 198.18.0.9",
+  });
+  economics.markErrorClassCovered(root, ["ssrf-blocked"], "A-235");
+  const kpi = economics.computeKpi(root, { persist: false });
+  assert.equal(kpi.unpinnableTotal, 2);
+  assert.equal(kpi.coverage.byErrorClass, 2);
+  // 顶层 fidelity 早就认类别覆盖了，按工具与待补清单也必须认 ——
+  // 否则面板上「ops_bash 覆盖率」会系统偏低，而「待补证据」里反复出现已被认领的行。
+  assert.equal(kpi.byTool.ops_bash.coveredHard, 1, "byTool 必须算上类别覆盖");
+  assert.equal(kpi.byTool.web_fetch.coveredHard, 1, "byTool 必须算上类别覆盖");
+  assert.equal(kpi.uncovered.length, 0, "已被类别认领的行不许出现在待补证据里");
+});

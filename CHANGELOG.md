@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.73] — 2026-12-06
+
+- 第 50 轮收口六之二：KPI 的细项（byTool / uncovered）与末行解析（tailPartial）跟顶层用同一把尺子。F8：细项漏算错误类别覆盖，面板按工具看覆盖率系统偏低、待补证据里重复出现已认领的行。F9：把「别人 append 到一半」的末行当坏行，面板会报账本坏了——首版做成豁免立刻被 fuzz-state 抓红，改成「照计 + 另标」。MKR 24/24 → 26/26；67 文件 / 577 用例 / verify 70 步。
+
 ## [0.3.72] — 2026-12-05
 
 - 第 50 轮收口六：mutateJsonl 的读改写窗口必须让路给并发追加（写前 stat 重检，最多 3 次重做，仍被打断就报错）；新守卫 test/jsonl-race.test.mjs 3 条 + 变异体 mutate-no-size-recheck；MKR 24/24。

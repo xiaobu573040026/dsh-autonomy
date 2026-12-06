@@ -895,9 +895,9 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 测试规模（用例数、断言数、verify 步数、导出数）由脚本生成，不在这里手写：
 
 <!-- count-tests:start -->
-- 测试文件：**66** 个，用例合计 **571** 条
+- 测试文件：**67** 个，用例合计 **577** 条
 - 端到端场景脚本：**8** 个，实跑断言合计 **301** 条（场景数由 `node bin/count-tests.mjs --scenarios` 真跑得出）
-- `npm run verify` 链：**69** 步
+- `npm run verify` 链：**70** 步
 - 插件注册的工具：**11** 个（由 `lib/tools.js` 实读得出）
 - 导出：**158** 个（由 `bin/api-report.mjs` 生成）
 
@@ -978,6 +978,7 @@ ENOENT → `{value:fallback, corrupt:false}`；解析失败或读不动 → `{co
 67. `node --test test/vacuity-coverage.test.mjs`
 68. `node --test test/lock-safety.test.mjs`
 69. `node --test test/jsonl-race.test.mjs`
+70. `node --test test/jsonl-tail.test.mjs`
 <!-- count-tests:steps:end -->
 
 | 场景 | 复刻的事故 | 断言数 | 关键断言 |
@@ -1865,3 +1866,49 @@ throw new Error(`mutateJsonl 连续 3 次在读写之间被追加打断（${file
 - 修复前：把 stat 检查去掉，① 立即红（racer 行消失）。
 
 **没解决的部分**：append 若恰好落在「第二次 stat 之后、rename 之前」仍会丢一行 —— 那几微秒窗口无法用无锁方案消除。要彻底解决只能让 append 进同一把锁（代价见上）或改成只追加的 journal（不做，账本需要整份重写语义）。
+
+### 2.39 第 50 轮收口六之二：KPI 的细项也必须认同一把尺子，末行不是坏行
+
+**来源**：review-impl 的 F8、F9（外部审查报告 `work/tmp/review-impl.md`）。
+
+**F8：`computeKpi` 的 `byTool` 与 `uncovered` 漏算「错误类别覆盖」**
+
+- 顶层 `fidelity` 从第 50 轮起把 `classCoverFor` 算进硬覆盖，但细项没跟上：
+  `byTool[row.tool].coveredHard` 只看 `hardCovered(row)`，`uncovered` 只看 `!hardCovered(row)`。
+- 后果有两层：①面板按工具看，`ops_bash` 的覆盖率会系统偏低（错误类别覆盖的行一条都不算）；
+  ②已被 A-235 之类锚点认领的行会反复出现在「待补证据」里 —— 那张表本来是用来指方向的，
+  填满已经被解释过的行，等于让人去看已经解决的东西。
+- 修法：`byTool` 循环里 `const byClass = classCoverFor(row, coveredClasses);`，`covered`/`coveredHard` 都 `|| byClass`；
+  `uncovered` 的过滤改成 `!hardCovered(row) && !classCoverFor(row, coveredClasses)`，并给每条补 `errorClass` 字段
+  （让人一眼看出它为什么还没被认领）。
+- 守卫：`test/fidelity-ruler.test.mjs`「按工具统计与待补清单都必须认错误类别覆盖」—— 造两个工具各一行同类别失败，
+  断言 `byTool.ops_bash.coveredHard === 1`、`byTool.web_fetch.coveredHard === 1`、`uncovered.length === 0`。
+- 变异体 `bytool-ignores-class`（`const byClass = classCoverFor(...)` → `null`）被打死。
+
+**F9：`readJsonl` 把「别人正在写的末行」当坏行**
+
+- `appendJsonl` 刻意不加锁（加锁让 verify 从 2.0s 变 20.5s），写一整行也不保证对读者原子。
+  读者可能读到 `{"id":"H-0` 这样半截，`parseJsonlText` 把它计进 `skipped` 与 `badLines`。
+- 后果：面板红条会报「账本坏了」，而真相是「别人在写」；`state-schema.test.mjs` 的「坏行数如实报」也会被这条噪声干扰。
+- 修法：`parseJsonlText` 识别「末段且文件不以换行结尾」的解析失败，**照计 `skipped` 与 `badLines`**
+  （「有一行读不出来」是事实），另置 `tailPartial: true` 让上层能解释成因；`readJsonl` 的三条返回路径（快照命中 / 缓存命中 / 冷读）都带出该字段，
+  缓存条目也存它。
+- 判据边界：有换行结尾的末行**仍是坏行**（写完了，只是内容坏）—— 测试里专门钉了这条。
+  首版测试就把内容写成了无换行，自己抓到自己（E5）。
+- **首版的方向是错的**：我把「可能是正在写」做成了**豁免**（`continue`，skipped 不加），
+  全量 verify 里 `test/fuzz-state.test.mjs` 的「跳过的行被如实计数（不静默）」立刻变红（实得 0）。
+  那正是 A-244 的同族：把「标注」写成「豁免」，等于单方面改了既有契约。
+  改成「照计 + 另标」之后两边都成立：坏行数一如既往，成因由 `tailPartial` 解释。
+- 守卫：`test/jsonl-tail.test.mjs` 5 条（半截末行 / 中间坏行 / 有换行结尾的末行坏行 / 并发追加两段 / 空文件）。
+- 变异体 `tail-partial-as-bad`（`if (lastInFlightCandidate && i === last)` → `if (false && ...)`）被打死。
+
+**规模**：变异体 24 → 26 条，`MKR 26/26`（空洞 0）；测试 66 → 67 文件、571 → 577 用例；verify 69 → 70 步。
+
+**顺带**：`known-undecided` 从 2 条扩到 8 条（A-262/A-265/A-267/A-270/A-272/A-274），每条写明「属于哪个项目 / 为什么本包构造不出变异体」。
+其中 A-272（DSH 要求工具声明 `output.schema + render`）查过本包 —— `lib/tools.js` 末尾已统一补齐，属「已满足、无可变异点」，
+不是「与本包无关」；把两者写成同一句话会掩盖一件事实：有些缺口是「已经堵上了」。
+
+**为什么这一节值得单独写**：F8 和 F9 都不是「结果算错」，而是**同一个事实在两个地方有两种口径**。
+`fidelity` 认类别覆盖、`byTool` 不认；`skipped` 认半截行、`tailPartial` 不认。
+这类分歧不会让单个测试变红，却会让面板说的和 CLI 说的不一致 —— 那正是第 50 轮开头花整轮去追的那件事（A-247）。
+

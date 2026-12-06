@@ -338,7 +338,7 @@ node -p "require('./lib/core/state.js') && 'disk-ok'"
 
 ```powershell
 cd C:\Users\SGY666\Desktop\Note11Tpro\work\dsh-autonomy
-npm run verify                      # 全部 69 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
+npm run verify                      # 全部 70 步：场景 + CLI + 客户端 + 状态目录 + 状态快照 + 冒烟 + fuzz + 并发 + judge + 工具 + 召回 + 合并 + 导入 + 面板 + 面板主题 + 签名表
 node test/scenarios/run-all.mjs     # 八个场景，301 条断言
 node --test test/cli.test.mjs       # CLI，18 个用例
 node --test test/client.test.mjs    # 客户端面板载荷，27 个用例（桩 React + 假 ModuleLoader；三槽 / label 函数 / main 页 / 主题令牌契约 / 滚动与 flexShrink）
@@ -419,8 +419,8 @@ node --test test/snapshot-read.test.mjs   # 6 条：窗口内不变 / 窗口外�
   `confirmed` 的样本门槛 `< 6` → `< 1`、白名单里删掉 `"supersede"`。
 - 流程：整包逐项复制到 `.test-tmp/vacuity/<id>` → 注入一处变异 → 跑对应守卫 → **必须 exit≠0**。
   未变异的副本先跑一遍作基线，否则红可能是环境问题。
-- 指标 `MKR = killed / total`，当前 **24/24**（空洞率 0）。挂在 verify 链里，红了就是有守卫在空转。
-  每个变异体必须交代来历（`anchorId` 或「第 N 轮修了什么」），且每条 trap 锚点必须有归属：变异体钉住，或在 `test/fixtures/vacuity-decisions.mjs` 写明为什么构造不出变异体（49 条），`node bin/vacuity-candidates.mjs` 会把「有 trap 锚点但没变异体守护」的缺口列出来（当前 34 条候选）。
+- 指标 `MKR = killed / total`，当前 **26/26**（空洞率 0）。挂在 verify 链里，红了就是有守卫在空转。
+  每个变异体必须交代来历（`anchorId` 或「第 N 轮修了什么」），且每条 trap 锚点必须有归属：变异体钉住，或在 `test/fixtures/vacuity-decisions.mjs` 写明为什么构造不出变异体（50 条），`node bin/vacuity-candidates.mjs` 会把「有 trap 锚点但没变异体守护」的缺口列出来（候选数不写死在文档里 —— 每加一条变异体就要改一次文档，是自身制造漂移）。
 
 **这套东西第一版给出了 10/10 全绿 —— 而那是假的。** 单点探针发现 `no-fsync` 那条
 `COPY_HAS_MUTANT true / COPY_HAS_FSYNC false` 但守卫仍然 6/6 通过。继续追下去才发现更深的一层：
