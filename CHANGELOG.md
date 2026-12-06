@@ -7,6 +7,16 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.77] — 2026-12-06
+
+- 第 50 轮收口八之三：README 的 MKR 数字跟上 33/33（远端复核抓到的唯一真实漂移）。
+
+# 第 50 轮收口八之三（v0.3.77）
+
+- 远端复核 v0.3.76 报 `README mentions MKR 33/33` FAIL —— README:422 仍写 31/31。这是文档漂移，不是功能问题，但远端判据抓到就是抓到。
+- 另一条 FAIL 是**判据本身写错**：我要求 `layout-sweep.test.mjs` 里出现 `fresh` 与 `foreign`，而文件里的标识符是 `freshRoot()` 与 `LAYOUT`（中文用例名「新鲜的 .tmp 是别人正在写的」在 PS 5.1 里按 GBK 读会静默失配）。判据改用 ASCII 标识符。
+- 规模不变：70 文件 / 589 用例 / verify 73 步 / 160 导出 / MKR 33/33。
+
 ## [0.3.76] — 2026-12-06
 
 - 第 50 轮收口八之二：sweepStaleTemps 接进启动路径（此前生产零调用），两路外部审查 19 条 finding 逐条处置（实现侧 9 修 1 边界，规格侧 1 修 1 边界 7 判否）。
