@@ -7,6 +7,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.79] — 2026-12-06
+
+- 第 50 轮收口九之二（文档）：把「复核脚本自己也会撒谎」写进 docs/design.md 2.45 与复现手册 24 节 —— 三条经实测的陷阱：判据追加在统计行后不计入计数、.ps1 里的中文注释会被 PS 5.1 当 GBK 解码并吞掉后续 Write-Output/exit、中文判据名在 GBK 下静默失配。远端复核从 59 条扩到 66 条，实测 REMOTE_CHECK_PASS=66 FAIL=0。本版只改文档与复核脚本，src 代码与判据未变：71 文件 / 593 用例 / verify 74 步 / 11 工具 / 160 导出；MKR 33/33。
+
 ## [0.3.78] — 2026-12-06
 
 - 第 50 轮收口九：第三方冷启动复核抓到三处「说了但没做」——bin/reproduce-run.mjs 的 §5/§7 用 add(..., true, ...) 恒标 OK（一个用来证明结论的脚本有两节永远说真），autonomy_anchor 的 schema 从未声明 reason 而 supersede 分支一直读它，autonomy_resolve 同族缺 reopen/reason。修法：三节改机器判据（分母+作废≈账本行数 ±2 / consistency 项形状 / exitHookRegistered===true）、schema 补三参数、新增 test/schema-params.test.mjs 4 条防「schema 未声明但 execute 在读」。手册八处数字与一条重叠口径关系式（三者相加 525 vs 并集 499）修正；README 与 design 的写死数字换成结构性表述。规模：71 文件 / 593 用例 / verify 74 步 / 11 工具 / 160 导出；MKR 33/33。
