@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Archived] — 2026-12-14
+
+仓库进入只读归档（Archived），**不再维护**。最后版本 v0.3.79；此后不再接受 issue / PR，也不再有新版本。归档原因与「哪些结论仍然成立」的清单见 ARCHIVE.md。代码按 MIT 保持可读、可 fork。
+
 ## [Unreleased]
 
 ## [0.3.79] — 2026-12-06
